@@ -314,7 +314,8 @@ INDEX_LINES = [
     index_row("polyhaven:no_ship_brick", redistributable=False, surface_type="brick"),     # not redistributable
     index_row("kenney:brick_kit", surface_type="brick"),                                   # source we cannot get
     index_row("megascans:abc-123", licence="LicenseRef-Fab-Standard", redistributable=False,
-              surface_type="brick", tags=["red"], title="Red Brick Wall"),
+              surface_type="brick", tags=["red"], title="Red Brick Wall", scan_area_m=[2.0, 2.0],
+              get={"how": "claim on Fab", "url": "https://www.fab.com/listings/abc-123"}),
     "not json",
     "",
 ]
@@ -364,6 +365,24 @@ class AssetIndex(unittest.TestCase):
         hits, _ = M.match_index(["brick"], self.index, sources=["ambientcg"])
         self.assertEqual({h["source"] for h in hits}, {"ambientcg"})
 
+    def test_megascans_listed_only_when_asked(self):
+        hits, mega = M.match_index(["red", "brick"], self.index, sources=["megascans"])
+        self.assertEqual(mega, 0)
+        self.assertEqual([h["ref"] for h in hits], ["megascans:abc-123"])
+        self.assertEqual(hits[0]["url"], "https://www.fab.com/listings/abc-123")
+        self.assertEqual(hits[0]["licence"], "LicenseRef-Fab-Standard")
+        self.assertEqual(M.match_index(["brick"], self.index, sources=["megascans"], size=(3.0, 9.0))[0], [])
+        hits, mega = M.match_index(["red", "brick"], self.index)
+        self.assertNotIn("megascans", {h["source"] for h in hits})
+        self.assertEqual(mega, 1)
+
+    def test_megascans_ref_is_refused_with_the_fab_page(self):
+        with self.assertRaises(M.FetchError) as cm:
+            M.get("megascans:abc-123", tempfile.gettempdir(), log=lambda *_: None)
+        self.assertIn("https://www.fab.com/listings/abc-123", str(cm.exception))
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            M.main(["search", "brick", "--source", "megascans"])                 # needs --index
+
     def test_parse_size(self):
         self.assertEqual(M.parse_size("1-4"), (1.0, 4.0))
         self.assertEqual(M.parse_size("2-"), (2.0, float("inf")))
@@ -387,7 +406,7 @@ class AssetIndex(unittest.TestCase):
                 second = M.asset_index()
                 self.assertEqual(calls, [M.INDEX_URL])                         # the second call uses the cache
                 self.assertEqual(first, second)
-                self.assertEqual(sorted(os.listdir(tmp)), ["asset_index_slim.json"])   # raw JSONL deleted
+                self.assertEqual(sorted(os.listdir(tmp)), ["asset_index_v3.json"])     # raw JSONL deleted
                 M.http_download = lambda url, path, retries=2: Path(path).write_text("{}", encoding="utf-8")
                 with self.assertRaises(M.FetchError):                          # format change is an error
                     M.asset_index(refresh=True)

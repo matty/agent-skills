@@ -31,8 +31,9 @@ Searches cache Poly Haven's full texture list (one request, about 1 MB) for 24 h
 search --index searches the codepawl/asset-index table on Hugging Face instead: the same Poly Haven and ambientCG
 materials with surface type, biomes, a tileable flag, physical size and map list per row, so --surface, --biome,
 --tileable, --size, --has and --kind can filter before anything is downloaded. The first use downloads its JSONL
-(about 70 MB) and keeps only the CC0, redistributable rows of the two sources (plus Megascans titles, to count
-matches for the megascans-assets skill) in the temp folder for a week. If the index cannot be fetched, a plain
+(about 70 MB) and keeps the CC0, redistributable rows of the two sources plus the Megascans rows in the temp folder
+for a week. --source megascans lists Megascans hits with their Fab pages for the user to claim and download
+(Fab Standard licence, no download API); without it they are only counted, and `get` refuses them. If the index cannot be fetched, a plain
 --index search falls back to the live APIs. `info` and `get` always use the live APIs.
 
 As a module: search(words, sources, limit) returns normalised hits; search_index(words, sources, limit, **filters)
@@ -78,11 +79,13 @@ TIMEOUT_S = 60
 INDEX_URL = "https://huggingface.co/datasets/codepawl/asset-index/resolve/main/metadata.jsonl"
 INDEX_TTL_S = 7 * 24 * 3600
 INDEX_KINDS = ("material", "decal", "atlas")
-# Index pbr_maps values (all of them, 2026-11-08) -> canonical.
+INDEX_SOURCES = SOURCES + ("megascans",)
+FAB_LISTING = "https://www.fab.com/listings/"
+# Index pbr_maps values (all of them for Poly Haven, ambientCG and Megascans, 2026-11-08) -> canonical.
 INDEX_MAPS = {
     "base_colour": "BaseColor", "normal": "Normal", "roughness": "Roughness", "displacement": "Height",
     "ambient-occlusion": "AO", "ao": "AO", "metalness": "Metallic", "opacity": "Opacity", "emission": "Emission",
-    "scattering": "Scattering",
+    "scattering": "Scattering", "gloss": "Gloss", "cavity": "Cavity", "bump": "Bump", "specular": "Specular",
 }
 
 # Canonical map names. CORE is what `get` downloads by default; the rest need --maps all or naming them.
@@ -180,9 +183,9 @@ def polyhaven_assets(refresh=False):
 
 
 def asset_index(refresh=False, log=None):
-    """The CC0 material rows (and Megascans rows, for routing) of codepawl/asset-index, cached for a week.
+    """The CC0 material rows and the Megascans rows of codepawl/asset-index, cached for a week.
     The first call downloads the full JSONL (about 70 MB), keeps the slim rows and deletes the rest."""
-    path = os.path.join(cache_dir(), "asset_index_slim.json")
+    path = os.path.join(cache_dir(), "asset_index_v3.json")
     if not refresh and os.path.exists(path) and time.time() - os.path.getmtime(path) < INDEX_TTL_S:
         try:
             with open(path, encoding="utf-8") as f:
@@ -212,6 +215,9 @@ def asset_index(refresh=False, log=None):
 def parse_ref(ref):
     source, sep, asset_id = ref.partition(":")
     source = source.strip().lower()
+    if source == "megascans":
+        raise FetchError("Megascans assets cannot be downloaded by this script (Fab Standard licence, no download "
+                         "API): the user claims %s%s on Fab and downloads it there" % (FAB_LISTING, asset_id))
     if not sep or source not in SOURCES or not re.fullmatch(r"[A-Za-z0-9_.-]+", asset_id or ""):
         raise FetchError("reference %r is not <source>:<id> with source one of %s" % (ref, ", ".join(SOURCES)))
     return source, asset_id
@@ -346,9 +352,10 @@ def index_hit(row):
 
 
 def build_index(lines):
-    """asset-index JSONL lines -> {"fetched", "rows": CC0 hits, "megascans": slim Megascans hits}. A row becomes a
-    hit only when its source is one this script downloads, its licence is CC0-1.0 and it is redistributable;
-    Megascans rows are kept only so a search can say how many matches the megascans-assets skill would find."""
+    """asset-index JSONL lines -> {"fetched", "rows": CC0 hits, "megascans": Megascans hits}. A row becomes a
+    CC0 hit only when its source is one this script downloads, its licence is CC0-1.0 and it is redistributable.
+    Megascans rows are listed for the user to claim and download on Fab themselves (--source megascans), and
+    counted otherwise; this script never downloads them."""
     rows, megascans = [], []
     for line in lines:
         line = line.strip()
@@ -364,7 +371,9 @@ def build_index(lines):
             rows.append(index_hit(r))
         elif r.get("source") == "megascans":
             h = index_hit(r)
-            megascans.append({k: h[k] for k in ("ref", "title", "kind", "tags", "surface", "biomes", "text", "url")})
+            get = r.get("get") if isinstance(r.get("get"), dict) else {}
+            h["url"] = get.get("url") or h["url"] or FAB_LISTING + h["id"]
+            megascans.append(h)
     return {"fetched": time.strftime("%Y-%m-%d"), "url": INDEX_URL, "rows": rows, "megascans": megascans}
 
 
@@ -406,10 +415,14 @@ def index_filter(h, kind="material", surface=None, biome=None, tileable=None, si
 def match_index(words, index, sources=SOURCES, limit=10, **filters):
     """Rank index hits like match_polyhaven (every word must prefix a token; title, id, tags or surface score 2,
     search text or biome 1), then known size and larger maps first. Returns (hits, megascans_match_count);
-    limit applies per source. filters go to index_filter."""
+    limit applies per source. Megascans hits come back only when sources names megascans; otherwise they are
+    counted. filters go to index_filter."""
     words = [w for w in _tokens(*words) if w]
     scored = {s: [] for s in sources}
-    for h in index.get("rows") or []:
+    pool = list(index.get("rows") or [])
+    if "megascans" in sources:
+        pool += index.get("megascans") or []
+    for h in pool:
         if h.get("source") not in scored or not index_filter(h, **filters):
             continue
         score = _index_score(words, h)
@@ -419,10 +432,8 @@ def match_index(words, index, sources=SOURCES, limit=10, **filters):
     hits = []
     for s in sources:
         hits += [t[-1] for t in sorted(scored[s], key=lambda t: t[:4])[:limit]]
-    # Megascans slim rows carry kind, surface and biomes only, so those are the filters the count honours.
-    route = {k: filters[k] for k in ("kind", "surface", "biome") if k in filters}
-    mega = sum(1 for h in index.get("megascans") or []
-               if index_filter(h, **route) and _index_score(words, h) is not None)
+    mega = 0 if "megascans" in sources else sum(
+        1 for h in index.get("megascans") or [] if index_filter(h, **filters) and _index_score(words, h) is not None)
     return [{k: v for k, v in h.items() if k != "text"} for h in hits], mega
 
 
@@ -727,6 +738,8 @@ def _print_hits(hits):
             extra += " NOT TILEABLE"
         if h.get("kind") and h["kind"] != "material":
             extra += " kind: %s" % h["kind"]
+        if h["source"] == "megascans":
+            extra += " [Fab: claim and download on fab.com]"
         print("%-34s %-28s %-6s %-12s %s%s" % (h["ref"], h["title"][:28], h.get("max_res") or "?", size,
                                               ", ".join(h["tags"][:6]), extra))
         print("    %s" % h["url"])
@@ -767,7 +780,9 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("search", help="search both libraries")
     s.add_argument("words", nargs="+")
-    s.add_argument("--source", default=",".join(SOURCES), help="polyhaven, ambientcg or both (default)")
+    s.add_argument("--source", default=",".join(SOURCES), help="polyhaven, ambientcg or both (default); with "
+                                                               "--index also megascans (listed, never downloaded) "
+                                                               "or all")
     s.add_argument("--limit", type=int, default=10, help="results per source (default 10)")
     s.add_argument("--json", help="also write the hits to this file")
     s.add_argument("--refresh", action="store_true", help="ignore the cached Poly Haven list (or index)")
@@ -798,9 +813,13 @@ def main(argv=None):
     try:
         if args.cmd == "search":
             sources = [x.strip().lower() for x in args.source.split(",") if x.strip()]
-            unknown = [x for x in sources if x not in SOURCES]
+            if sources == ["all"]:
+                sources = list(INDEX_SOURCES)
+            unknown = [x for x in sources if x not in INDEX_SOURCES]
             if unknown:
                 ap.error("unknown source %s" % ", ".join(unknown))
+            if "megascans" in sources and not args.index:
+                ap.error("--source megascans needs --index")
             limit = max(1, min(args.limit, 500))
             try:
                 filters = index_filters(args)
@@ -816,7 +835,7 @@ def main(argv=None):
                                                        **filters)
                     errors = []
                 except FetchError as e:
-                    if filters or args.kind != "material":
+                    if filters or args.kind != "material" or "megascans" in sources:
                         raise FetchError("asset index unavailable (%s); drop --index and the filters to search "
                                          "the live APIs" % e)
                     print("ERROR asset index unavailable (%s); searching the live APIs" % e, file=sys.stderr)
@@ -829,8 +848,10 @@ def main(argv=None):
             if fetched:
                 print("\nindex: codepawl/asset-index cached %s (--refresh to re-download)" % fetched)
             if mega:
-                print("also %d Megascans match(es) in the index: Fab licence, not CC0, no direct download; "
-                      "load the megascans-assets skill for those" % mega)
+                print("also %d Megascans match(es) in the index: add --source megascans to list them" % mega)
+            if any(h["source"] == "megascans" for h in hits):
+                print("\nMegascans results: Fab Standard licence, not CC0. The user claims each on its Fab page and "
+                      "downloads it there; this script cannot download them.")
             if any(h["source"] == "polyhaven" for h in hits):
                 print("\nPoly Haven results: %s" % CREDIT["polyhaven"])
             if args.json:
