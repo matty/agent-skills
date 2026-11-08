@@ -5,6 +5,7 @@ Host: plain Python 3.9+, standard library only (urllib, zipfile, hashlib). Needs
 Command line (exit 0 on success, 1 when nothing was found or a download failed, 2 on bad arguments):
     python pbr_fetch.py search red brick wall                       # both sources, 10 results each
     python pbr_fetch.py search oak floor --source ambientcg --limit 20 --json hits.json
+    python pbr_fetch.py search brick --index --surface brick --tileable yes --size 1-3   # the cached asset index
     python pbr_fetch.py info polyhaven:red_brick_03                 # maps, resolutions, formats, sizes
     python pbr_fetch.py get polyhaven:red_brick_03 --res 2k --out textures/library
     python pbr_fetch.py get ambientcg:Bricks076C --res 4k --format png --normal both --out textures/library
@@ -27,10 +28,18 @@ gltf, blend or mtlx (the file and the textures it includes); for ambientCG any v
 Searches cache Poly Haven's full texture list (one request, about 1 MB) for 24 hours in the temp folder
 (--refresh skips the cache). Every request names this tool in its User-Agent, as Poly Haven's API terms require.
 
-As a module: search(words, sources, limit) returns normalised hits; info(ref) returns one asset's maps and
-downloads; get(ref, out_dir, res, fmt, maps, normal, bundle, max_mb) downloads and returns the source.json dict.
-The pure helpers (match_polyhaven, plan_polyhaven, plan_ambientcg, extract_ambientcg, safe_join) take plain data,
-so tests run them without the network.
+search --index searches the codepawl/asset-index table on Hugging Face instead: the same Poly Haven and ambientCG
+materials with surface type, biomes, a tileable flag, physical size and map list per row, so --surface, --biome,
+--tileable, --size, --has and --kind can filter before anything is downloaded. The first use downloads its JSONL
+(about 70 MB) and keeps only the CC0, redistributable rows of the two sources (plus Megascans titles, to count
+matches for the megascans-assets skill) in the temp folder for a week. If the index cannot be fetched, a plain
+--index search falls back to the live APIs. `info` and `get` always use the live APIs.
+
+As a module: search(words, sources, limit) returns normalised hits; search_index(words, sources, limit, **filters)
+returns (hits, megascans match count, index date); info(ref) returns one asset's maps and downloads;
+get(ref, out_dir, res, fmt, maps, normal, bundle, max_mb) downloads and returns the source.json dict. The pure
+helpers (match_polyhaven, build_index, match_index, plan_polyhaven, plan_ambientcg, extract_ambientcg, safe_join)
+take plain data, so tests run them without the network.
 """
 
 import argparse
@@ -62,6 +71,19 @@ SOURCES = ("polyhaven", "ambientcg")
 RESOLUTIONS = ("1k", "2k", "4k", "8k", "16k")
 CACHE_TTL_S = 24 * 3600
 TIMEOUT_S = 60
+# codepawl/asset-index: one table of 37,668 assets from six libraries with surface type, biomes, tileable, size and
+# maps per row. Created 2026-11-07, licence "other" (codepawl-asset-index); each row carries its asset's licence.
+# Only its CC0, redistributable Poly Haven and ambientCG rows become hits; downloads still go through the live APIs.
+# https://huggingface.co/datasets/codepawl/asset-index (checked 2026-11-08)
+INDEX_URL = "https://huggingface.co/datasets/codepawl/asset-index/resolve/main/metadata.jsonl"
+INDEX_TTL_S = 7 * 24 * 3600
+INDEX_KINDS = ("material", "decal", "atlas")
+# Index pbr_maps values (all of them, 2026-11-08) -> canonical.
+INDEX_MAPS = {
+    "base_colour": "BaseColor", "normal": "Normal", "roughness": "Roughness", "displacement": "Height",
+    "ambient-occlusion": "AO", "ao": "AO", "metalness": "Metallic", "opacity": "Opacity", "emission": "Emission",
+    "scattering": "Scattering",
+}
 
 # Canonical map names. CORE is what `get` downloads by default; the rest need --maps all or naming them.
 CORE = ("BaseColor", "Normal", "Roughness", "Metallic", "AO", "Height", "Opacity", "Emission")
@@ -151,6 +173,34 @@ def polyhaven_assets(refresh=False):
         except (OSError, ValueError):
             pass
     data = http_json(POLYHAVEN_API + "/assets?type=textures")
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(data, f)
+    os.replace(path + ".tmp", path)
+    return data
+
+
+def asset_index(refresh=False, log=None):
+    """The CC0 material rows (and Megascans rows, for routing) of codepawl/asset-index, cached for a week.
+    The first call downloads the full JSONL (about 70 MB), keeps the slim rows and deletes the rest."""
+    path = os.path.join(cache_dir(), "asset_index_slim.json")
+    if not refresh and os.path.exists(path) and time.time() - os.path.getmtime(path) < INDEX_TTL_S:
+        try:
+            with open(path, encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            pass
+    raw = path + ".jsonl"
+    if log:
+        log("downloading the asset index (about 70 MB, cached for a week): %s" % INDEX_URL)
+    try:
+        http_download(INDEX_URL, raw)
+        with open(raw, encoding="utf-8") as f:
+            data = build_index(f)
+    finally:
+        if os.path.exists(raw):
+            os.remove(raw)
+    if not data["rows"]:
+        raise FetchError("the asset index held no CC0 material rows; its format may have changed (%s)" % INDEX_URL)
     with open(path + ".tmp", "w", encoding="utf-8") as f:
         json.dump(data, f)
     os.replace(path + ".tmp", path)
@@ -265,6 +315,115 @@ def ambientcg_hit(a):
         "max_res": max(res, key=res_value) if res else None,
         "url": a.get("url") or "https://ambientcg.com/a/" + a["id"],
     }
+
+
+def _pair_m(v):
+    try:
+        w, h = float(v[0]), float(v[1])
+    except (TypeError, ValueError, IndexError, KeyError):
+        return None
+    return [round(w, 3), round(h, 3)] if w > 0 and h > 0 else None
+
+
+def index_hit(row):
+    """One asset-index row -> a hit shaped like polyhaven_hit / ambientcg_hit, plus surface, biomes, tileable."""
+    px = row.get("max_texture_px")
+    maps = []
+    for m in row.get("pbr_maps") or []:
+        name = INDEX_MAPS.get(str(m).lower(), str(m))
+        if name not in maps:
+            maps.append(name)
+    return {
+        "ref": row["asset_id"], "source": row["source"], "id": row.get("source_id") or row["asset_id"].split(":", 1)[-1],
+        "title": row.get("title") or row["asset_id"], "kind": row.get("kind"), "licence": row.get("licence"),
+        "tags": list(row.get("tags") or [])[:10], "maps": maps, "surface": row.get("surface_type"),
+        "biomes": list(row.get("biomes") or []), "tileable": row.get("tileable"), "style": row.get("style"),
+        "size_m": _pair_m(row.get("scan_area_m")) or _pair_m(row.get("size_m")),
+        "max_res": "%dk" % round(px / 1024) if isinstance(px, int) and px > 0 else None,
+        "url": row.get("source_url"), "preview": row.get("preview_url"),
+        "text": row.get("search_text") or "",
+    }
+
+
+def build_index(lines):
+    """asset-index JSONL lines -> {"fetched", "rows": CC0 hits, "megascans": slim Megascans hits}. A row becomes a
+    hit only when its source is one this script downloads, its licence is CC0-1.0 and it is redistributable;
+    Megascans rows are kept only so a search can say how many matches the megascans-assets skill would find."""
+    rows, megascans = [], []
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(r, dict) or r.get("kind") not in INDEX_KINDS or ":" not in str(r.get("asset_id", "")):
+            continue
+        if r.get("source") in SOURCES and r.get("licence") == "CC0-1.0" and r.get("redistributable") is True:
+            rows.append(index_hit(r))
+        elif r.get("source") == "megascans":
+            h = index_hit(r)
+            megascans.append({k: h[k] for k in ("ref", "title", "kind", "tags", "surface", "biomes", "text", "url")})
+    return {"fetched": time.strftime("%Y-%m-%d"), "url": INDEX_URL, "rows": rows, "megascans": megascans}
+
+
+def _index_score(words, h):
+    strong = _tokens(h.get("id"), h.get("title"), h.get("tags"), h.get("surface"))
+    weak = _tokens(h.get("text"), h.get("biomes"))
+    score = 0
+    for w in words:
+        if _word_hits(w, strong):
+            score += 2
+        elif _word_hits(w, weak):
+            score += 1
+        else:
+            return None
+    return score
+
+
+def index_filter(h, kind="material", surface=None, biome=None, tileable=None, size=None, need_maps=None):
+    """Field filters for one index hit. size is (min_m, max_m) on the larger side; an unknown size fails it."""
+    if kind != "any" and h.get("kind") != kind:
+        return False
+    if surface and (h.get("surface") or "").lower() not in surface:
+        return False
+    if biome and not set(b.lower() for b in h.get("biomes") or []) & set(biome):
+        return False
+    if tileable is not None and bool(h.get("tileable")) != tileable:
+        return False
+    if size:
+        s = h.get("size_m")
+        if not s or not (size[0] <= max(s) <= size[1]):
+            return False
+    # The index lists one normal map, so NormalGL / NormalDX ask for "normal" (every asset ships both).
+    need = {"normal" if n.lower().startswith("normal") else n.lower() for n in need_maps or []}
+    if need and not need <= {m.lower() for m in h.get("maps") or []}:
+        return False
+    return True
+
+
+def match_index(words, index, sources=SOURCES, limit=10, **filters):
+    """Rank index hits like match_polyhaven (every word must prefix a token; title, id, tags or surface score 2,
+    search text or biome 1), then known size and larger maps first. Returns (hits, megascans_match_count);
+    limit applies per source. filters go to index_filter."""
+    words = [w for w in _tokens(*words) if w]
+    scored = {s: [] for s in sources}
+    for h in index.get("rows") or []:
+        if h.get("source") not in scored or not index_filter(h, **filters):
+            continue
+        score = _index_score(words, h)
+        if score is not None:
+            mx = res_value(h["max_res"]) if h.get("max_res") else 0
+            scored[h["source"]].append((-score, not h.get("size_m"), -mx, h["ref"], h))
+    hits = []
+    for s in sources:
+        hits += [t[-1] for t in sorted(scored[s], key=lambda t: t[:4])[:limit]]
+    # Megascans slim rows carry kind, surface and biomes only, so those are the filters the count honours.
+    route = {k: filters[k] for k in ("kind", "surface", "biome") if k in filters}
+    mega = sum(1 for h in index.get("megascans") or []
+               if index_filter(h, **route) and _index_score(words, h) is not None)
+    return [{k: v for k, v in h.items() if k != "text"} for h in hits], mega
 
 
 def polyhaven_map_name(key):
@@ -409,6 +568,13 @@ def extract_ambientcg(zip_path, asset_id, attr, dest, prefix, maps="core", norma
 
 
 # ---- commands -------------------------------------------------------------------------------------------------------
+
+def search_index(words, sources=SOURCES, limit=10, refresh=False, log=None, **filters):
+    """Search the cached asset index. Returns (hits, megascans_match_count, index date)."""
+    index = asset_index(refresh, log)
+    hits, mega = match_index(words, index, sources, limit, **filters)
+    return hits, mega, index.get("fetched")
+
 
 def search(words, sources=SOURCES, limit=10, refresh=False):
     hits, errors = [], []
@@ -555,9 +721,45 @@ def _print_hits(hits):
         size = "%gx%g m" % tuple(h["size_m"]) if h.get("size_m") else "size ?"
         maps = h.get("maps")
         extra = (" maps: " + ",".join(maps)) if maps else ""
+        if h.get("surface"):
+            extra += " surface: %s" % h["surface"]
+        if h.get("tileable") is False:
+            extra += " NOT TILEABLE"
+        if h.get("kind") and h["kind"] != "material":
+            extra += " kind: %s" % h["kind"]
         print("%-34s %-28s %-6s %-12s %s%s" % (h["ref"], h["title"][:28], h.get("max_res") or "?", size,
                                               ", ".join(h["tags"][:6]), extra))
         print("    %s" % h["url"])
+
+
+def parse_size(text):
+    """'1-4' -> (1.0, 4.0); '2-' -> (2.0, inf); '-0.5' -> (0.0, 0.5)."""
+    m = re.fullmatch(r"\s*([0-9.]*)\s*-\s*([0-9.]*)\s*", text or "")
+    try:
+        lo = float(m.group(1)) if m and m.group(1) else 0.0
+        hi = float(m.group(2)) if m and m.group(2) else float("inf")
+    except ValueError:
+        m = None
+    if not m or lo > hi:
+        raise FetchError("--size %r is not MIN-MAX in metres, like 1-4 or 2-" % text)
+    return lo, hi
+
+
+def index_filters(args):
+    """The index_filter keywords the command line asked for (kind is passed separately)."""
+    lst = lambda v: [x.strip().lower() for x in v.split(",") if x.strip()] if v else None
+    f = {}
+    if args.surface:
+        f["surface"] = lst(args.surface)
+    if args.biome:
+        f["biome"] = lst(args.biome)
+    if args.tileable:
+        f["tileable"] = args.tileable == "yes"
+    if args.size:
+        f["size"] = parse_size(args.size)
+    if args.has:
+        f["need_maps"] = lst(args.has)
+    return f
 
 
 def main(argv=None):
@@ -568,7 +770,16 @@ def main(argv=None):
     s.add_argument("--source", default=",".join(SOURCES), help="polyhaven, ambientcg or both (default)")
     s.add_argument("--limit", type=int, default=10, help="results per source (default 10)")
     s.add_argument("--json", help="also write the hits to this file")
-    s.add_argument("--refresh", action="store_true", help="ignore the cached Poly Haven list")
+    s.add_argument("--refresh", action="store_true", help="ignore the cached Poly Haven list (or index)")
+    s.add_argument("--index", action="store_true", help="search the cached codepawl/asset-index table instead of "
+                                                        "the live search APIs (needed for the filters below)")
+    s.add_argument("--kind", default="material", choices=INDEX_KINDS + ("any",), help="index: asset kind "
+                                                                                    "(default material)")
+    s.add_argument("--surface", help="index: surface type(s), comma list, e.g. brick,stone")
+    s.add_argument("--biome", help="index: biome(s), comma list, e.g. urban,forest")
+    s.add_argument("--tileable", choices=("yes", "no"), help="index: only tileable (yes) or only not (no)")
+    s.add_argument("--size", help="index: physical size range of the larger side in metres, MIN-MAX (1-4, 2-)")
+    s.add_argument("--has", help="index: maps every hit must have, comma list, e.g. Metallic,Opacity")
     i = sub.add_parser("info", help="maps, resolutions and sizes of one asset")
     i.add_argument("ref")
     g = sub.add_parser("get", help="download one asset")
@@ -590,10 +801,36 @@ def main(argv=None):
             unknown = [x for x in sources if x not in SOURCES]
             if unknown:
                 ap.error("unknown source %s" % ", ".join(unknown))
-            hits, errors = search(args.words, sources, max(1, min(args.limit, 500)), args.refresh)
+            limit = max(1, min(args.limit, 500))
+            try:
+                filters = index_filters(args)
+            except FetchError as e:
+                ap.error(str(e))
+            if (filters or args.kind != "material") and not args.index:
+                ap.error("--kind, --surface, --biome, --tileable, --size and --has need --index")
+            mega, fetched = 0, None
+            if args.index:
+                try:
+                    hits, mega, fetched = search_index(args.words, sources, limit, args.refresh,
+                                                       log=lambda m: print(m, file=sys.stderr), kind=args.kind,
+                                                       **filters)
+                    errors = []
+                except FetchError as e:
+                    if filters or args.kind != "material":
+                        raise FetchError("asset index unavailable (%s); drop --index and the filters to search "
+                                         "the live APIs" % e)
+                    print("ERROR asset index unavailable (%s); searching the live APIs" % e, file=sys.stderr)
+                    hits, errors = search(args.words, sources, limit, args.refresh)
+            else:
+                hits, errors = search(args.words, sources, limit, args.refresh)
             _print_hits(hits)
             for e in errors:
                 print("ERROR %s" % e, file=sys.stderr)
+            if fetched:
+                print("\nindex: codepawl/asset-index cached %s (--refresh to re-download)" % fetched)
+            if mega:
+                print("also %d Megascans match(es) in the index: Fab licence, not CC0, no direct download; "
+                      "load the megascans-assets skill for those" % mega)
             if any(h["source"] == "polyhaven" for h in hits):
                 print("\nPoly Haven results: %s" % CREDIT["polyhaven"])
             if args.json:

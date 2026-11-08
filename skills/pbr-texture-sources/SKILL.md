@@ -1,6 +1,6 @@
 ---
 name: pbr-texture-sources
-description: Find and download free CC0 PBR textures and materials - a brick, wood, concrete, metal, ground or fabric texture, search Poly Haven or ambientCG, maps at 1k-8k. One script searches both, downloads with one naming scheme (BaseColor, NormalGL, Roughness), verifies the files and records source and licence. Authoring, values and engine packing (pbr-texturing).
+description: Find and download free CC0 PBR textures and materials - a brick, wood, concrete, metal, ground or fabric texture, search Poly Haven or ambientCG, maps at 1k-8k, filter by surface, tileable or real size. One script searches both, downloads with one naming scheme (BaseColor, NormalGL, Roughness), verifies the files and records source and licence. Authoring, values and engine packing (pbr-texturing).
 ---
 
 # PBR texture sources
@@ -28,6 +28,34 @@ python scripts/pbr_fetch.py search <words...> [--source polyhaven|ambientcg] [--
 - Each hit prints `<source>:<id>`, title, the largest resolution, the physical size it covers, tags and the
   page URL. Show the user a short list with the page URLs (each has a preview), and credit Poly Haven when its
   results are shown: the script prints the line.
+### Filtered search through the asset index
+
+When the material, scale or tiling is known up front, search the cached index instead. It holds the same Poly Haven
+and ambientCG materials with a surface type, biomes, a tileable flag, the physical size and the map list for each one,
+so the filters run before anything is downloaded:
+
+```
+python scripts/pbr_fetch.py search <words...> --index [--surface brick,stone] [--tileable yes] [--size 1-3]
+    [--has Metallic,Opacity] [--biome urban] [--kind material|decal|atlas|any] [--refresh]
+```
+
+| Filter | Matches |
+|---|---|
+| `--surface` | The index's surface type: wood, metal, brick, tile, stone, soil, paving, concrete, asphalt, fabric, rock, gravel, leather, ... (about 300 rows have none, so leave it off to find those) |
+| `--tileable yes` | Drops atlases and one-off scans that do not repeat |
+| `--size MIN-MAX` | The larger side in metres (`1-3`, `2-`); rows without a known size are dropped, which is most ambientCG ones |
+| `--has` | Maps every hit must have (`Metallic`, `Opacity`, `AO`, `Emission`) |
+| `--kind` | `material` by default; `decal` and `atlas` for ambientCG's decal sets |
+
+- The first `--index` search downloads about 70 MB and keeps a slim copy in the temp folder for a week. If the
+  download fails, a search with no filters falls back to the live APIs; with filters it stops, so drop `--index`.
+- Hits use the same `<source>:<id>` references, so `info` and `get` work unchanged and still check files against the
+  live APIs. The index is a week old at most; when a material from the site is missing, search without `--index`.
+- The script prints how many Megascans listings also match. Those are not CC0 and cannot be downloaded by a script:
+  offer them through `megascans-assets` when the CC0 hits are thin.
+
+### Choosing
+
 - Pick by:
 
   | Check | Why |
@@ -88,9 +116,10 @@ asset lacks. Exit 1 means nothing usable was written: read the `ERROR` line.
 |---|---|---|
 | Poly Haven, about 870 textures, 1k-8k (some 16k), jpg / png / exr | `https://api.polyhaven.com` (`/assets?type=textures`, `/info/<id>`, `/files/<id>`); docs https://github.com/Poly-Haven/Public-API | Assets CC0. API free for any use, no key; every call must send a User-Agent naming the tool (the script does) and content shown through the API carries a light credit, "Powered by Poly Haven": https://github.com/Poly-Haven/Public-API/blob/master/ToS.md |
 | ambientCG, 2,000+ materials, 1K-8K, JPG / PNG zips | `https://ambientcg.com/api/v3/assets` (`q`, `type`, `id`, `sort`, `limit`, `offset`, `include`): https://docs.ambientcg.com/api/v3/assets/ | CC0, credit appreciated but optional: https://docs.ambientcg.com/license/. Run by one person; the docs warn the API is not enterprise-grade |
+| codepawl/asset-index (search only), 37,668 rows from six libraries; the script keeps 869 Poly Haven and 2,438 ambientCG CC0 rows | `metadata.jsonl` on Hugging Face: https://huggingface.co/datasets/codepawl/asset-index | The index's own licence is "other" (`codepawl-asset-index`), with no licence text published; each row carries its asset's licence. Created 2026-11-07 by one maintainer, with no stated update schedule (checked 2026-11-08). Read it, never copy it into a project or repo |
 
 - Neither publishes a rate limit. Download one asset at a time, only what the task uses; never mirror a library.
-  The script caches Poly Haven's full list for 24 hours instead of calling it per search.
+  The script caches Poly Haven's full list for 24 hours instead of calling it per search, and the index for a week.
 - Physical sizes: Poly Haven reports millimetres and ambientCG centimetres (inferred from the values,
   2026-10-25; 0 means unknown). Check the page when the scale matters.
 - Left out on purpose: ShareTextures, TextureCan, cgbookcase and 3DTextures.me are free (CC0 or similar) but have
@@ -102,4 +131,4 @@ asset lacks. Exit 1 means nothing usable was written: read the `ERROR` line.
 
 | Script | Host | Use |
 |---|---|---|
-| `scripts/pbr_fetch.py` | Plain Python 3.9+, standard library, network | `search`, `info`, `get` as above; as a module `search(words)`, `info(ref)`, `get(ref, out_dir, ...)` |
+| `scripts/pbr_fetch.py` | Plain Python 3.9+, standard library, network | `search` (live APIs or `--index`), `info`, `get` as above; as a module `search(words)`, `search_index(words, **filters)`, `info(ref)`, `get(ref, out_dir, ...)` |

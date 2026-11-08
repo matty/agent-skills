@@ -1,14 +1,17 @@
 """Plain-Python tests for the pbr-texture-sources skill's scripts/pbr_fetch.py, offline: reference and resolution
 parsing, Poly Haven search ranking, map planning and name normalisation for both sources, the ambientCG zip
 extraction (renaming, map selection, bundle mode, unsafe member names), the MD5 and size guards and source.json,
-with the network replaced by fakes. Set PBR_FETCH_LIVE=1 to also run one live search against both APIs.
+the asset-index search (row selection by licence and source, ranking, field filters, cache, CLI fallback), with the
+network replaced by fakes. Set PBR_FETCH_LIVE=1 to also run one live search against both APIs.
 
 Host: plain Python 3.9+, standard library. Run from the repo root:
     python -B -m unittest discover -s tools/tests -p "test_pbr_texture_sources_*.py"
 """
 
+import contextlib
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import sys
@@ -285,6 +288,130 @@ class GetWithFakeNetwork(unittest.TestCase):
         self.fake({M.AMBIENTCG_API: {"assets": [asset]}}, lambda url: data)
         with self.assertRaises(M.FetchError):
             M.get("ambientcg:B", self.out, "1k", log=lambda *_: None)
+
+
+def index_row(asset_id, **kw):
+    source, sid = asset_id.split(":")
+    row = {"asset_id": asset_id, "source": source, "source_id": sid, "title": sid.replace("_", " ").title(),
+           "source_url": "https://example/" + sid, "licence": "CC0-1.0", "redistributable": True, "kind": "material",
+           "tags": [], "surface_type": None, "biomes": [], "tileable": True, "size_m": None, "scan_area_m": None,
+           "pbr_maps": ["base_colour", "normal", "roughness", "displacement"], "max_texture_px": 4096,
+           "search_text": sid.replace("_", " ").lower(), "style": "photoreal"}
+    row.update(kw)
+    return json.dumps(row)
+
+
+INDEX_LINES = [
+    index_row("polyhaven:red_brick_03", surface_type="brick", tags=["red"], scan_area_m=[1.0, 1.0],
+              pbr_maps=["base_colour", "normal", "roughness", "ao", "displacement"], max_texture_px=8192,
+              biomes=["urban"]),
+    index_row("ambientcg:Bricks076C", surface_type="brick", tags=["red", "wall"], scan_area_m=[2.0, 1.0]),
+    index_row("ambientcg:Bricks999", surface_type="brick", tags=["red"], tileable=False),
+    index_row("ambientcg:MetalPlate01", surface_type="metal", pbr_maps=["base_colour", "normal", "metalness"]),
+    index_row("ambientcg:BrickDecal01", surface_type="brick", kind="decal", tags=["red"]),
+    index_row("ambientcg:BrickHdri", kind="hdri"),                                         # not a texture kind
+    index_row("polyhaven:not_cc0_brick", licence="CC-BY-4.0", surface_type="brick"),       # wrong licence
+    index_row("polyhaven:no_ship_brick", redistributable=False, surface_type="brick"),     # not redistributable
+    index_row("kenney:brick_kit", surface_type="brick"),                                   # source we cannot get
+    index_row("megascans:abc-123", licence="LicenseRef-Fab-Standard", redistributable=False,
+              surface_type="brick", tags=["red"], title="Red Brick Wall"),
+    "not json",
+    "",
+]
+
+
+class AssetIndex(unittest.TestCase):
+    def setUp(self):
+        self.index = M.build_index(INDEX_LINES)
+
+    def test_build_keeps_only_cc0_redistributable_rows_of_our_sources(self):
+        refs = sorted(h["ref"] for h in self.index["rows"])
+        self.assertEqual(refs, ["ambientcg:BrickDecal01", "ambientcg:Bricks076C", "ambientcg:Bricks999",
+                                "ambientcg:MetalPlate01", "polyhaven:red_brick_03"])
+        self.assertEqual([h["ref"] for h in self.index["megascans"]], ["megascans:abc-123"])
+
+    def test_hit_normalisation(self):
+        h = next(h for h in self.index["rows"] if h["ref"] == "polyhaven:red_brick_03")
+        self.assertEqual(h["id"], "red_brick_03")
+        self.assertEqual(h["maps"], ["BaseColor", "Normal", "Roughness", "AO", "Height"])
+        self.assertEqual(h["size_m"], [1.0, 1.0])
+        self.assertEqual(h["max_res"], "8k")
+        M.parse_ref(h["ref"])                     # an index ref is a valid get reference
+
+    def test_match_and_rank(self):
+        hits, mega = M.match_index(["red", "brick"], self.index)
+        self.assertEqual([h["ref"] for h in hits], ["polyhaven:red_brick_03", "ambientcg:Bricks076C",
+                                                    "ambientcg:Bricks999"])   # known size first; decal left out
+        self.assertEqual(mega, 1)
+        self.assertNotIn("text", hits[0])
+
+    def test_filters(self):
+        refs = lambda **f: [h["ref"] for h in M.match_index(["brick"], self.index, **f)[0]]
+        self.assertNotIn("ambientcg:Bricks999", refs(tileable=True))
+        self.assertEqual(refs(tileable=False), ["ambientcg:Bricks999"])
+        self.assertEqual(refs(size=(1.5, 3.0)), ["ambientcg:Bricks076C"])     # larger side; unknown size fails
+        self.assertEqual(refs(need_maps=["ao", "normalgl"]), ["polyhaven:red_brick_03"])
+        self.assertEqual(refs(biome=["urban"]), ["polyhaven:red_brick_03"])
+        self.assertEqual(refs(kind="decal"), ["ambientcg:BrickDecal01"])
+        self.assertEqual(len(refs(kind="any")), 4)
+        self.assertEqual(refs(surface=["metal"]), [])
+        self.assertEqual([h["ref"] for h in M.match_index(["metal"], self.index, need_maps=["metallic"])[0]],
+                         ["ambientcg:MetalPlate01"])
+
+    def test_limit_per_source(self):
+        hits, _ = M.match_index(["brick"], self.index, limit=1)
+        self.assertEqual([h["source"] for h in hits], ["polyhaven", "ambientcg"])
+        hits, _ = M.match_index(["brick"], self.index, sources=["ambientcg"])
+        self.assertEqual({h["source"] for h in hits}, {"ambientcg"})
+
+    def test_parse_size(self):
+        self.assertEqual(M.parse_size("1-4"), (1.0, 4.0))
+        self.assertEqual(M.parse_size("2-"), (2.0, float("inf")))
+        self.assertEqual(M.parse_size("-0.5"), (0.0, 0.5))
+        for bad in ("abc", "4-1", "1.2.3-4", ""):
+            with self.assertRaises(M.FetchError):
+                M.parse_size(bad)
+
+    def test_download_and_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            keep = (M.cache_dir, M.http_download)
+            calls = []
+
+            def http_download(url, path, retries=2):
+                calls.append(url)
+                Path(path).write_text("\n".join(INDEX_LINES), encoding="utf-8")
+                return "", 0
+            M.cache_dir, M.http_download = (lambda: tmp), http_download
+            try:
+                first = M.asset_index()
+                second = M.asset_index()
+                self.assertEqual(calls, [M.INDEX_URL])                         # the second call uses the cache
+                self.assertEqual(first, second)
+                self.assertEqual(sorted(os.listdir(tmp)), ["asset_index_slim.json"])   # raw JSONL deleted
+                M.http_download = lambda url, path, retries=2: Path(path).write_text("{}", encoding="utf-8")
+                with self.assertRaises(M.FetchError):                          # format change is an error
+                    M.asset_index(refresh=True)
+            finally:
+                M.cache_dir, M.http_download = keep
+
+    def test_cli_falls_back_without_filters_and_refuses_with_them(self):
+        keep = (M.asset_index, M.search)
+
+        def broken(refresh=False, log=None):
+            raise M.FetchError("offline")
+        M.asset_index = broken
+        M.search = lambda words, sources, limit, refresh: ([], ["fallback used"])
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(M.main(["search", "brick", "--index"]), 1)
+            self.assertIn("fallback used", err.getvalue())
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(M.main(["search", "brick", "--index", "--surface", "brick"]), 1)
+            self.assertIn("drop --index", err.getvalue())
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                M.main(["search", "brick", "--surface", "brick"])                # filters need --index
+        finally:
+            M.asset_index, M.search = keep
 
 
 @unittest.skipUnless(os.environ.get("PBR_FETCH_LIVE") == "1", "set PBR_FETCH_LIVE=1 for the live API check")
