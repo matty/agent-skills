@@ -12,52 +12,45 @@ intake:                               # what the spec does not hold; the answers
   answers: []                         # the user's intake replies, verbatim: {question, answer}
   skills_declined: []                 # skills the user chose not to install (QA marks their checks not-run, owner user)
 
-gates:                                # user approvals; tasks list them in deps as gate:<name>
-  spec:
+gates:                                # approvals (the user's, or the master's by proxy with world.gates: auto);
+                                      # tasks list them in deps as gate:<name>
+  greybox:                            # layout, scale and the plan in one look: the greybox renders over the plans
     status: pending                   # pending | approved | changes-requested
-    after: [T-SPEC-01]                # tasks that must be done before asking; small scale: [T-PLAN-01]
-    by: null
+    after: [QA-GREYBOX]
+    by: null                          # the user, or "master (proxy)" with world.gates: auto
     at: null
     notes: ""
     history: []                       # earlier decisions, kept when the gate re-opens: {status, by, at, notes}
     reopened_by: null                 # the task whose output re-opened the gate (it may run under it)
-  greybox:
+  look:                               # the lead family finished, before the other families copy its direction
     status: pending
-    after: [T-GREY-MASTER]
-    by: null
-    at: null
-    notes: ""
-    history: []
-    reopened_by: null
-  look:                               # the lead family's materials, before the other families are textured
-    status: pending
-    after: [T-TEX-EXT]                # the lead family's (look.lead_family) texture task; small scale: [T-TEX-WORLD]
+    after: [QA-LOOK]
     by: null
     at: null
     notes: ""
     history: []
     reopened_by: null
 
-tasks:                                # stage 0 adds the first tasks; the planner drafts the rest into
-                                      # world/briefs/draft-tasks.yaml and the master merges them before the spec gate
-  - id: T-SPEC-01                     # small scale: T-PLAN-01 (stages 1-3 in one task, still stage: 2),
-                                      # with gates.spec.after above set to it
-    stage: 2
-    title: Write spec.yaml and its diagrams, and draft the stage 3-13 tasks
+tasks:                                # stage 0 adds T-PLAN; the planner drafts the rest into
+                                      # world/briefs/draft-tasks.yaml and the master merges them
+  - id: T-PLAN                        # mockups (when world.mockups), the whole spec with the kit plan, diagrams,
+    stage: 2                          # and the drafted tasks, in one pass
+    title: Write spec.yaml with the kit plan, its diagrams, and draft the remaining tasks
     role: planner
-    deps: []                          # with mockups: [T-MOCK-01], a stage 1 task added the same way
-    writes: [world/spec.yaml, world/diagrams/, world/briefs/draft-tasks.yaml]
-    status: todo                      # todo | running | qa | done | failed | escalated | blocked | skipped
+    deps: []
+    writes: [world/spec.yaml, world/diagrams/, world/briefs/draft-tasks.yaml]   # + world/mockups/ with mockups
+    status: todo                      # todo | running | done | failed | escalated | blocked | skipped
     attempts: 0
-    brief: world/briefs/T-SPEC-01.md
-    report: world/reports/T-SPEC-01.yaml
-    qa: world/reports/qa/T-SPEC-01/verdict.yaml   # small scale: world/reports/qa/stage-<n>/verdict.yaml
+    brief: world/briefs/T-PLAN.md
+    report: world/reports/T-PLAN.yaml
 
 flags:
   generated_assets: []                # props made with generate_3d or imported from a library: {piece, source, task}
   open_conflicts: []                  # unresolved placement-sync conflicts: {scope, id, why}
   user_actions: []                    # what only the user can do (installs, sign-in, uploads, reviews):
                                       # {what, why, task, since}
+  backlog: []                         # failures and notes left for the user, mirrored in world/backlog.md:
+                                      # {task, check, measured, fix, since, status: open | picked | done}
 
 log:                                  # append-only, newest last; every `at` from the UTC clock
   - {at: 2026-10-17T09:00:00Z, event: "ledger created"}

@@ -1,7 +1,7 @@
 # World spec - the single source of truth every agent builds against.
 # Copy to <world>/world/spec.yaml at stage 0 and replace every value in world and tools with the intake answers.
-# Only version, world, tools and the budget ceilings belong here at stage 0; the planning task (T-SPEC-01 and
-# T-KIT-PLAN, or T-PLAN-01 in small scale) tightens the budgets and adds the other sections.
+# Only version, world, tools and the budget ceilings belong here at stage 0; the planning task (T-PLAN) tightens the
+# budgets and adds the other sections.
 # Schema: ../references/world-spec.md; a complete spec: ../references/example-spec.yaml.
 # Coordinates are Blender world metres: X east, Y north, Z up. Rotations are degrees about Z.
 version: 1
@@ -9,7 +9,8 @@ version: 1
 world:
   name: My World                    # the world's working name
   platforms: [pc, quest]            # pc, quest (the Android build), ios - asked at intake
-  scale: full                       # full | small (one zone, about 30 pieces or fewer)
+  qa: fast                          # fast: QA milestones run the hard checks only | strict: every check - asked at intake
+  gates: ask                        # ask: the user approves each gate | auto: the master approves by proxy, logged
   allow_generated_assets: false     # props only, and only if the user allows it at intake
   mockups: false                    # true only with a concept-art tool the user confirmed (else stage 1 is skipped)
   style: "Era, materials, palette, time of day, weather in one line"

@@ -51,14 +51,16 @@ What it checks:
     budget of its own); the look section (references, wear, lighting_mood, quality_bar, lead_family, per-material
     albedo_srgb, roughness and metal targets for QA X5 and X8) and each piece's ref and detail list; with --root,
     every reference image exists;
+  - world.qa (fast or strict) and world.gates (ask or auto); world.scale is no longer used (one pipeline for every
+    size) and gets a NOTE;
   - with --ledger: unique task ids, known dependencies and gates, no cycles, writes inside the project layout, no
     two tasks that could run at once writing one file (a folder overlaps every file inside it), every task of
-    stage 4 or later ordered after gate:spec (stage 5 or later: after gate:greybox; stage 9 or later and every
-    texture task but the lead family's and T-TEX-TRIM-LAYOUT: after gate:look), and a warning for a task
-    running while a gate it waits for is not approved (except the gate's `reopened_by` task): one already running
-    when the gate re-opened finishes, one whose session died goes back to todo. --draft merges a draft task list (a
-    bare list, or {tasks: [...]}) into the ledger's tasks first; a draft task replaces the ledger task with the same
-    id.
+    stage 5 or later ordered after gate:greybox (stage 8 or later, and every T-FAM- task but the ones the look gate
+    waits for: after gate:look; a ledger that still has a spec gate: stage 4 or later after it), a NOTE for a build
+    task (T-...) that no QA milestone (QA-...) checks, and a warning for a task running while a gate it waits for
+    is not approved (except the gate's `reopened_by` task): one already running when the gate re-opened finishes,
+    one whose session died goes back to todo. --draft merges a draft task list (a bare list, or {tasks: [...]})
+    into the ledger's tasks first; a draft task replaces the ledger task with the same id.
 """
 
 import argparse
@@ -101,6 +103,8 @@ BAKERS = {"progressive", "bakery"}
 MESH_BAKERS = ("toolbag", "substance", "cycles")     # tools.mesh_baker (pbr-texturing bakers.py; CANON mesh_bakers)
 LIGHT_MODES = {"baked", "mixed"}
 QUALITY = {"pc_lead", "parity"}       # world.quality: PC gets its own budgets and sources, or ships what mobile ships
+QA_MODES = {"fast", "strict"}         # world.qa: QA milestones run the hard checks only, or every check of each task
+GATE_MODES = {"ask", "auto"}          # world.gates: the user approves each gate, or the master approves by proxy
 WEAR = {"pristine", "lived-in", "weathered", "derelict"}
 ALBEDO_SRGB = (30, 240)              # the dielectric base-colour range QA X8 holds every map to (pbr_check.py)
 STATUSES = {"todo", "running", "qa", "done", "failed", "escalated", "blocked", "skipped"}
@@ -291,7 +295,7 @@ FREE_TEXT = ("desc", "notes")
 KNOWN_KEYS = {
     "spec": ("version", "world", "tools", "grid", "families", "budgets", "pieces", "assemblies", "zones",
              "elevations", "views", "interactivity", "lighting", "look"),
-    "world": ("name", "platforms", "scale", "allow_generated_assets", "mockups", "style", "quality",
+    "world": ("name", "platforms", "scale", "allow_generated_assets", "mockups", "style", "quality", "qa", "gates",
               "performance_tier"),
     "tools": ("blender", "blender_mcp", "unity_project", "substance_designer", "substance_painter", "rizomuv",
               "mesh_baker", "unity_packages", "build_modules"),
@@ -471,8 +475,13 @@ def check_world(world, f):
     if not platforms or unknown:
         hint = " (the Android build is `quest`)" if "android" in [str(p).lower() for p in unknown] else ""
         f.error("world.platforms must list pc, quest and/or ios, got %r%s" % (platforms, hint))
-    if world.get("scale", "full") not in ("full", "small"):
-        f.error("world.scale must be full or small")
+    if "scale" in world:
+        f.note("world.scale is no longer used: one pipeline serves every size (a small world simply has fewer "
+               "T-FAM tasks); remove it")
+    if world.get("qa") is not None and not one_of(world.get("qa"), QA_MODES):
+        f.error("world.qa must be fast or strict (asked at intake), got %r" % (world.get("qa"),))
+    if world.get("gates") is not None and not one_of(world.get("gates"), GATE_MODES):
+        f.error("world.gates must be ask or auto (asked at intake), got %r" % (world.get("gates"),))
     if world.get("allow_generated_assets") not in (True, False):
         f.error("world.allow_generated_assets must be true or false (ask the user at intake)")
     if "mockups" in world and world["mockups"] not in (True, False):
@@ -1122,7 +1131,7 @@ def check_room(zid, r, b, f):
 
 
 def check_mirror(zid, mi, b, mirror_ids, f):
-    """One mirror slot (T-UNITY-SETUP places a VRC Mirror Reflection there): id, centre, facing and size."""
+    """One mirror slot (T-UNITY places a VRC Mirror Reflection there): id, centre, facing and size."""
     mid = mi.get("id")
     where = "zone %s mirror %s" % (zid, mid)
     check_keys(mi, "mirror", where, f)
@@ -1303,7 +1312,7 @@ def check_interactivity(spec, f):
         with Guard(f, "interactivity %s" % (iid,)):
             check_keys(it, "interactivity", "interactivity %s" % (iid,), f)
             if not (isinstance(iid, str) and iid) or iid in ids:
-                f.error("interactivity id %r missing or duplicated (each one names a T-UDON-<id> task)" % (iid,))
+                f.error("interactivity id %r missing or duplicated (T-UDON builds each one by its id)" % (iid,))
             else:
                 ids.add(iid)
             if not one_of(it.get("sync"), SYNC):
@@ -1857,9 +1866,6 @@ def check_ledger(ledger, f):
                 f.error("task %s missing %s" % (tid, key))
         if t.get("status") not in STATUSES:
             f.error("task %s status %r not one of %s" % (tid, t.get("status"), "/".join(sorted(STATUSES))))
-        if t.get("qa") is False:
-            f.warn("task %s has qa: false; every build task gets a QA pass (false only for a task that builds "
-                   "nothing, such as a skill test)" % tid)
         if not writes_of[tid]:
             f.warn("task %s has no writes: list the files and folders it alone may write" % tid)
     deps = {}
@@ -1903,21 +1909,38 @@ def check_ledger(ledger, f):
         reach[tid] = out
         return out
 
+    # the tasks the look gate waits for: its `after` tasks and everything they depend on (the lead family's T-FAM)
+    look_inputs = set()
+    for a in ((gates.get("look") or {}).get("after") or []) if "look" in gates else []:
+        if a in ids:
+            look_inputs |= {a} | _reachable(deps, a)
     for tid, t in ids.items():
         if t.get("status") in ("done", "skipped") or not number(t.get("stage")):
             continue
-        for gate, first in (("spec", 4), ("greybox", 5), ("look", 9)):
+        for gate, first in (("spec", 4), ("greybox", 5), ("look", 8)):
             if gate in gates and t["stage"] >= first and gate not in gates_before(tid):
                 f.warn("task %s (stage %s) does not wait for gate:%s, directly or through its dependencies: it could "
                        "start before the user approves the %s gate" % (tid, t["stage"], gate, gate))
-        # only the lead family's texturing runs before the look gate (the trim layout comes before UVs)
-        if ("look" in gates and str(tid).startswith("T-TEX-") and tid != "T-TEX-TRIM-LAYOUT"
-                and tid not in ((gates["look"] or {}).get("after") or []) and "look" not in gates_before(tid)):
-            f.warn("task %s does not wait for gate:look: only the lead family's texturing (the gate's `after`) runs "
-                   "before the user approves the look" % tid)
-    if "look" not in gates and any(str(t).startswith("T-TEX-") and t != "T-TEX-TRIM-LAYOUT" for t in ids):
-        f.note("no look gate: add gates.look after the lead family's T-TEX task, and make the other T-TEX tasks and "
-               "every T-EXP task wait for it (ledger.md)")
+        # only the lead family runs before the look gate (T-TEX- in a ledger from before the T-FAM tasks)
+        if ("look" in gates and str(tid).startswith(("T-FAM-", "T-TEX-")) and tid != "T-TEX-TRIM-LAYOUT"
+                and tid not in look_inputs and "look" not in gates_before(tid)):
+            f.warn("task %s does not wait for gate:look: only the lead family (what the gate's `after` waits for) "
+                   "runs before the user approves the look" % tid)
+    if "look" not in gates and any(str(t).startswith(("T-FAM-", "T-TEX-")) and t != "T-TEX-TRIM-LAYOUT"
+                                   for t in ids):
+        f.note("no look gate: add gates.look after QA-LOOK (the lead family's T-FAM task and its QA), and make the "
+               "other T-FAM tasks wait for it (ledger.md)")
+    # every build task is checked by a QA milestone downstream (T-SHIP validates its own builds)
+    qa_ids = [q for q in ids if str(q).startswith("QA-")]
+    if qa_ids:
+        checked = set()
+        for q in qa_ids:
+            checked |= _reachable(deps, q)
+        for tid in ids:
+            if (str(tid).startswith("T-") and not str(tid).startswith("T-SHIP") and tid not in checked
+                    and ids[tid].get("status") != "skipped"):
+                f.note("task %s is not checked by any QA milestone (no QA- task depends on it): add it to the "
+                       "next milestone's deps" % tid)
     for tid, t in ids.items():
         if t.get("status") != "running":
             continue

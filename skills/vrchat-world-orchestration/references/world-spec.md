@@ -12,7 +12,7 @@ rotations are degrees about Z, counter-clockwise seen from above.
 | Section | Holds | Filled at |
 |---|---|---|
 | `version` | `1` | 0 |
-| `world` | `name`; `platforms`: `pc`, `quest` (the Android build), `ios` (checked against the Quest limits); `scale` (`full`/`small`); `allow_generated_assets`; `mockups` (true only with a confirmed concept-art tool); `style`; `quality` (`pc_lead`: PC gets its own budgets and source sizes, mobile gets them through import overrides; `parity`: PC ships what mobile ships; "Quality tier" below) | 0 |
+| `world` | `name`; `platforms`: `pc`, `quest` (the Android build), `ios` (checked against the Quest limits); `qa` (`fast`: milestone QA runs the hard checks, the default; `strict`: every check); `gates` (`ask`: the user approves each gate, the default; `auto`: the master approves by proxy); `allow_generated_assets`; `mockups` (true only with a confirmed concept-art tool); `style`; `quality` (`pc_lead`: PC gets its own budgets and source sizes, mobile gets them through import overrides; `parity`: PC ships what mobile ships; "Quality tier" below) | 0 |
 | `tools` | `blender` (CLI path), `blender_mcp` (true when the Blender MCP is connected), `unity_project`, `substance_designer`, `substance_painter`, `rizomuv`, `mesh_baker` (the baker for mesh maps: `toolbag`, `substance`, `cycles` or `auto`, from what was detected, the user's word over it; `pbr-texturing`, Choosing a baker), `unity_packages` (installed; UdonSharp and ClientSim are inside `com.vrchat.worlds`), `build_modules` (`windows`, `android`, `ios`) | 0 |
 | `grid` | `module` (m), `sub_module` (trim placement: it divides `module` into whole steps; a trim sits on a wall face, so it divides the walls' thickness and the trims' own depths too: 0.01 for a 2 cm skirting), `storey_height` | 2 |
 | `families` | Per family code: `materials` (1-3), `texturing` (`tiling`/`trim`/`atlas`/`unique`), `texel_density` (px/m on UV0, from the viewing-distance classes: T2048 under 0.75 m, T1024 0.75-1.5 m, T512 1.5-3 m, T256 3-6 m, T128 6-12 m, T64 beyond; `uv-unwrapping` has the rule), `map_px` (the source size, at most the PC maximum 2048: Android and iOS get 1024 or less from their import overrides at stage 10, QA N8 and X2), `thickness` (m, walls and slabs), optional `detail_map` (true: its materials get a finely tiled detail albedo and normal for the close look, the answer for walls players walk right up to), optional `tile_phase` for a `tiling` family (`grid`, the default: its tile, `map_px / texel_density` m, must divide `grid.module` and `grid.storey_height`, or the pattern jumps at joints between instanced pieces; `variants`: phase variants of each piece (the Variant token is `P<k>`, `INT_Wall_1x4_P1`; k the pivot's distance along the piece's own +X, mod the tile, in modules; a floor's k = kx + n x ky along its own +X and +Y, n the tile in modules; a design variant is another Type, `INT_WallCracked_1x4_P1`), a tile of whole modules; `world_uv`: a world-space UV shader on every platform; the validator checks every placement of a `grid` or `variants` family against the world tile grid, a wall's courses against the walls of its family it touches; a `grid` tile of whole modules that does not divide the module, a 2 m tile on a 1 m grid, is a note: place those pieces on multiples of the tile), optional `turn_symmetry` for a tiling family's floors and ceilings (90, 180 or 360, the default: the turns its texture looks the same under; a floor turned otherwise turns its pattern and the validator errors; textures of different symmetry, flags at 90 and planks at 180, are separate families), optional `scale_range` [low, high] for the even scales its Free pieces may be placed at (default 0.8-1.25, the unique texel band; foliage often [0.7, 1.3]: QA reads it through `qa_measure --families`), optional `floor` (true: its two-number Sizes are floor tiles, X by Y, as STR's are: a plank floor family, terrain chunks, whose relief above or below the pivot is left out of QA's size and pivot checks) | 2-3 |
@@ -23,7 +23,7 @@ rotations are degrees about Z, counter-clockwise seen from above.
 | `zones` | `id`, `name`, `kind` (`exterior`/`interior`), `bounds` [x0, y0, x1, y1], `floor_z`, `placements` (`ref`, `pos` [x, y, z] or [x, y] at `floor_z`, `rot` degrees; for Free pieces and assemblies optional `scale`, one even factor within the family's `scale_range`, and `mirror: true`, placed mirrored in its own X, never on a tiling piece), `rooms`; optional `lighting_states` (default 1: the number of states of a light players switch in the zone, each a baked copy of its static geometry; "Lightmap check"), `switch` (the switch those states follow; default the zone's own id) and `mirrors` (below) | 2 |
 | `elevations` | `id`, `zone`, `facing`, `origin`, `courses` | 2 |
 | `views` | `id`, `pos`, `target`, `lens` (mm), `matches` (the mockup's path, or `null` without mockups) | 2 |
-| `interactivity` | `id` (unique: it names the `T-UDON-<ID>` task), `desc`, `sync` (`none`/`manual`/`continuous`) | 2 |
+| `interactivity` | `id` (unique: `T-UDON` and QA name each system by it), `desc`, `sync` (`none`/`manual`/`continuous`) | 2 |
 | `lighting` | `baker` (`progressive`/`bakery`; it also sets whose footprint stage 6 packs the UV2 for, passed as `lightmapper`), `mode` (`baked`: every light Baked, required with `quest` or `ios`: a cross-platform world shares one bake, and Quest/iOS show no realtime shadows (Standard Lite takes the main directional light unshadowed; Lightmapped takes none); `mixed`: PC-only worlds). A light players switch is planned with `vrchat-lighting-and-baking` and recorded as the zone's `lighting_states`, `light_volumes` (true only when the package is installed), optional `notes` | 2 |
 
 The planner writes every section except `version`, `world` and `tools`, which the master owns.
@@ -70,7 +70,7 @@ from `sill` to `sill + height`.
 
 ### Mirrors
 
-A zone's `mirrors` are the slots `T-UNITY-SETUP` puts a VRC Mirror Reflection in, off by default:
+A zone's `mirrors` are the slots `T-UNITY` puts a VRC Mirror Reflection in, off by default:
 `mirrors: [{id: hall_mirror, pos: [3, 4.8, 1.6], rot: 0, size: [1.2, 2]}]`. `pos` is the mirror's centre, `size` its
 width and height in metres, `rot` its facing in degrees about Z (at 0 it looks along -Y, like a Free piece's front).
 A toggle for it is an `interactivity` entry. Plans draw each slot. In Unity the slot becomes the SDK's VRCMirror
@@ -110,7 +110,7 @@ look:
   quality_bar: [world/refs/quality_bar_01.jpg]     # optional: finished work at the level aimed for
   wear: weathered                                  # pristine | lived-in | weathered | derelict
   lighting_mood: "dusk: 2700 K gas lamps against a 7500 K sky, deep but readable shadows"
-  lead_family: EXT                                 # textured first; the look gate follows it
+  lead_family: EXT                                 # finished first; the look gate follows it
   materials:                                       # optional targets per material (QA X5 and X8)
     M_EXT_Brick: {ref: world/refs/brick_01.jpg, albedo_srgb: [70, 140], roughness: [0.7, 0.95], metal: false,
                   wear: "soot near the base, cleaner under the cornice"}
@@ -119,7 +119,7 @@ look:
 - `albedo_srgb` is the dielectric base colour's median luma in sRGB (0-255) and `roughness` the median roughness
   (1 - smoothness); QA's `pbr_check` reads both. Keep targets inside 30-240, the range every base colour is held to.
 - `lead_family` is the family whose materials set the direction, usually the one with the most visible surface (the
-  facades, the main walls). Its `T-TEX-<FAMILY>` runs first and the **look gate** follows it (`stages.md`, stage 7).
+  facades, the main walls). Its `T-FAM-<FAMILY>` runs first and the **look gate** follows it (`stages.md`, "T-FAM").
 - Piece `ref` and `detail` carry the same intent down to one piece: `detail: ["sill: 60 mm projection, 50 mm thick",
   "frame: 70 mm wide, 30 mm reveal"]`. Without a size, stage 5 takes one from `blender-mesh-topology`'s real-world
   sizes and reports it.
@@ -250,7 +250,7 @@ M_<FAMILY>_<Name>                   M_EXT_Brick
 - Regex: `^[A-Z]{2,5}_[A-Za-z0-9]+_(\d+(x\d+){0,2}|Free)_[A-Z]\d?$` and `^ASM_[A-Za-z0-9]+_[A-Z]\d?$`.
 
 Names are load-bearing: FBX file names, Unity prefab names and placement sync all key on them. Renaming a
-piece after stage 4 is a spec change (it re-opens the spec gate) and a `T-RENAME-<PIECE>` task (`stages.md`) that
+piece after stage 4 is a spec change (it re-opens the greybox gate) and a `T-RENAME-<PIECE>` task (`stages.md`) that
 renames the piece's collection, which every instance follows, its FBX and its Unity asset, so placement ids survive.
 Never delete and re-place pieces: placement sync then sees new pieces and conflicts (the `blender-kit-library`
 procedure).
@@ -272,14 +272,14 @@ procedure).
 
 Edit, run the validator and regenerate the diagrams (stale ones are removed). Then, in the ledger:
 
-- Through stage 4: every task whose inputs changed goes back to `todo` (attempts 0, the old count logged). Grey boxes
-  are cheap to redo.
-- After stage 4: a finished task is never re-run, since a kit task would rebuild every piece of its file over
-  finished work. A rename gets `T-RENAME-<PIECE>`. A size change gets one new task, limited to that piece, in the
-  piece's latest stage by its `kit_status` (`T-MOD-EXT-2` for a modelled piece, `T-UV-EXT-2` once it has UVs, the
-  next free number): its brief resizes the piece and redoes what each stage it has passed made, and QA checks it with
-  those stages' ids. A piece still `grey` needs nothing: its `T-MOD` task builds the new size. Anything else gets a
-  new task, limited to what changed, of the stage that made it; after the bake, a `T-LIGHT-<n>` follows.
+- Through `T-GREY` (until the greybox gate is approved): every task whose inputs changed goes back to `todo`
+  (attempts 0, the old count logged). Grey boxes are cheap to redo.
+- After it: a finished task is never re-run, since a family task would rebuild every piece of its family over
+  finished work. A rename gets `T-RENAME-<PIECE>`. A size change gets one new task limited to that piece,
+  `T-FAM-<FAMILY>-<n>` (the next free number): its brief resizes the piece and redoes what its `kit_status` says it
+  has been through (modelled, unwrapped, textured, exported), and the next QA milestone checks it with those rows. A
+  piece whose family task has not started needs nothing: that task builds the new size. Anything else gets a new
+  task, limited to what changed, of the kind that made it; after the bake, a `T-LIGHT-<n>` follows.
 - A grid piece's new size is a new Size token, so a size change is also a rename: `T-RENAME-<PIECE>` first, then the
   resize, or one task that does both. A piece of an `atlas` family that grows needs the whole atlas repacked, since
   keeping its islands drops its texel density below the 0.8-1.25x band, so that task covers the family's atlas UVs
@@ -290,11 +290,11 @@ Re-open a gate only for these changes after it:
 
 | Gate | Re-opens for |
 |---|---|
-| spec | A piece, zone or elevation removed or renamed; a platform added or removed; a world budget loosened |
-| greybox | The same, plus a placement moved or a piece's size changed |
+| greybox | A piece, zone or elevation removed or renamed; a platform added or removed; a world budget loosened; a placement moved or a piece's size changed |
+| look | A family's material direction changed (a new reference, wear level or material target) |
 
 These do not re-open it:
-- Planned completion: `T-KIT-PLAN` completing the pieces, families and assemblies, or tightening budgets.
+- Tightening budgets, or adding pieces the plan missed (corners, ends, trims).
 - A change the user has already approved in their own words, logged with the quote.
 - Recording a value already in effect, such as the resolution a bake used.
 
