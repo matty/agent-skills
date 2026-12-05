@@ -44,4 +44,5 @@ spec's `views[].id`.
 
 ## Hand-off
 
-Show the user the set. Note their feedback in the ledger log; the planner reads it with the images in stage 2.
+Do not wait for the user: the planner goes straight on to the spec, and the user sees the set at the greybox gate,
+beside the greybox built from it. Feedback the user gives earlier goes in the ledger log for the planner.

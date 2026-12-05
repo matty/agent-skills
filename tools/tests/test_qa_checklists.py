@@ -207,7 +207,7 @@ class LookAndPbr(unittest.TestCase):
             self.assertIn(part, x8)
         self.assertTrue((SKILL / "scripts" / "pbr_check.py").is_file(), "pbr_check.py must ship beside qa_measure.py")
         self.assertIn('"pbr_check.py"', SCRIPT)
-        mapped = re.search(r"^\|[^|]*\| `T-TEX-<FAMILY>` \|([^|]*)\|", CHECKLISTS, re.M).group(1)
+        mapped = re.search(r"^\|[^|]*\| `T-FAM-<FAMILY>`[^|]*\|([^|]*)\|", CHECKLISTS, re.M).group(1)
         self.assertIn("X8", expand(mapped))
 
     def test_l7_renders_every_state_in_unity(self):
@@ -255,7 +255,7 @@ class VerdictContract(unittest.TestCase):
 
     def test_verdict_file_locations(self):
         text = DOCS["SKILL.md"]
-        for where in ("world/reports/qa/<task>/", "world/reports/qa/stage-<n>/", "verdict.yaml", "attempt<n>/"):
+        for where in ("world/reports/qa/<task>/", "world/reports/qa/<milestone>/", "verdict.yaml", "Recheck only"):
             self.assertIn(where, text)
 
     @unittest.skipUnless(yaml, "PyYAML not installed")

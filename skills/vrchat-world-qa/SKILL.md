@@ -11,10 +11,11 @@ the files it checks: fixes go back to the builder.
 
 ## How to run a QA pass
 
-1. **Read the inputs**: the QA brief (task, stage, attempt, dispatch time, the builder's writable files, master edits
-   since the builder returned), the builder's brief and report, and the spec excerpt it worked to.
-2. **Pick the checks**: the task's row in "Checks per task" in `references/checklists.md`, plus G1-G5 for every task.
-   Run every one; never skip a check because the builder's report says it passed.
+1. **Read the inputs**: the QA brief (the task or tasks it covers, attempt, mode, each builder's writable files), each
+   builder's brief and report, and the spec excerpt they worked to.
+2. **Pick the checks**: each task's row in "Checks per task" in `references/checklists.md`, plus G1-G5. With `Mode:
+   fast` in the brief, only the row's hard checks ("Hard checks" there); with `Recheck only`, only those ids. Run
+   every check you picked; never skip one because the builder's report says it passed.
 3. **Measure with tools**, not by eye. `scripts/qa_measure.py` measures Blender files and re-imported FBX files
    (names, triangles, topology, transforms, pivots, materials, images, UV layers, linking, placements) and makes the
    review renders: run it on every .blend the task wrote, with the stage's `--expect-status`. Texture maps go through
@@ -23,8 +24,8 @@ the files it checks: fixes go back to the builder.
    joint of a textured mesh (X9). For depth, load the specialist skill a check names (UV audit and tiling phase:
    `uv-unwrapping`; joints, closed islands, high and low poly: `blender-mesh-topology`) and use its own tools; if it
    is not installed, use the check's fallback and say so in `evidence`.
-4. **Look** (`references/visual-review.md`): render from the spec's views and compare with the mockups, plans,
-   elevations and the spec's `look` references. Materials need a look-dev render (`--light lookdev`, EEVEE): the
+4. **Look** (`references/visual-review.md`; in `fast` mode only the renders the brief asks for, for a gate): render from
+   the spec's views and compare with the mockups, plans, elevations and the spec's `look` references. Materials need a look-dev render (`--light lookdev`, EEVEE): the
    Workbench renders show base colour only, never roughness, metal or normal maps. After the bake, render the lit
    Unity views (L7). A thing that passes every number but does not look like the approved mockup or plan fails G4.
 5. **Write the verdict** (below) and stop. Do not fix anything, even trivially: a QA agent that edits has become a
@@ -73,8 +74,8 @@ live Blender has MASTER.blend open, measure it there through the MCP without sav
 | Pass | Evidence and verdict |
 |---|---|
 | One task | `world/reports/qa/<task>/`; the block in `verdict.yaml` there |
-| A whole stage at once (the pipeline's `small` scale) | Each task's evidence in `world/reports/qa/stage-<n>/<task>/`; one `world/reports/qa/stage-<n>/verdict.yaml` holding a YAML list with one block per task (`- qa: {task: ...}`), so a failure sends back only that task |
-| A retry of a task | The master keeps the failed attempt: the builder's brief and report become `<task>.attempt<n>.*`, and that task's QA evidence moves into `attempt<n>/` inside its own folder (`qa/<task>/attempt<n>/`, or `qa/stage-<n>/<task>/attempt<n>/` with its old block as `verdict.yaml` there). If it has not moved yet, move only that task's files, never another task's; in a stage pass replace only its block in `verdict.yaml` |
+| A milestone covering several tasks (the pipeline's `QA-GREYBOX`, `QA-LOOK`, `QA-KIT`, `QA-WORLD`) | Each task's evidence in `world/reports/qa/<milestone>/<task>/`; one `world/reports/qa/<milestone>/verdict.yaml` holding a YAML list with one block per task (`- qa: {task: ...}`), so a failure sends back only that task |
+| A recheck after a fix | Only the checks the brief's `Recheck only` names; replace those tasks' blocks in `verdict.yaml` and keep the others (the orchestrator's ledger log keeps the history) |
 
 End your final message with the same block or list.
 
@@ -82,7 +83,7 @@ End your final message with the same block or list.
 
 ```yaml
 qa:
-  task: T-MOD-EXT                # the task id from the QA brief
+  task: T-FAM-EXT                # the task id from the QA brief
   stage: 5
   attempt: 1                     # the attempt number from the QA brief (the ledger's count)
   verdict: fail                  # pass | pass-with-notes | incomplete | fail
@@ -91,7 +92,7 @@ qa:
       result: fail               # pass | fail | n/a | not-run | waived
       measured: "EXT_Wall_2x3_A LOD0 1,248 tris"
       expected: "<= 800 (spec budgets.piece_tris.EXT)"
-      evidence: world/reports/qa/T-MOD-EXT/kit.json      # a path, or a list of paths
+      evidence: world/reports/qa/QA-KIT/T-FAM-EXT/kit.json   # a path, or a list of paths
       not_run: []                # parts of this check that could not run here (below)
       waived_by: ""              # result waived: the ledger log entry where the deviation was accepted
   fixes:                         # one entry per failed blocking check

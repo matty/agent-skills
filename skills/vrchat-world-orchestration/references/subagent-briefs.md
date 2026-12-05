@@ -1,14 +1,18 @@
 # Subagent briefs
 
 A subagent starts with nothing: no conversation, no ledger, no memory of earlier attempts. The brief is everything
-it knows. Write it to `world/briefs/<task>.md` and pass the whole text as the subagent's prompt.
+it knows. Write it to `world/briefs/<task>.md` and pass the whole text as the subagent's prompt. Keep it short: the
+goal, the spec excerpt, the files it may write, the steps that differ from its skills' defaults, the checks.
 
 ## Template
 
 ```markdown
 # <task id>: <title>
 
-Do the work yourself: do not spawn subagents.
+Do the work yourself: do not spawn subagents. Work fast: take the skills' defaults unless this brief says
+otherwise, and do not polish past the checks below. Do not loop on a failing check: give it one honest fix, and if
+it still fails, list it in your report's `issues` (what failed, what you measured, what would fix it) and finish the
+rest. It goes to the user's backlog. Only stop for something that makes the rest of the task impossible.
 
 ## Goal
 <one or two sentences: what exists when you are done>
@@ -22,13 +26,12 @@ Scratch folder for your own scripts, renders and notes: <absolute folder outside
 (If a skill is not available, say so in your report and follow the fallback below.)
 
 ## Inputs (read only)
-- world/spec.yaml: sections <...>. Excerpt:
-  <paste the relevant YAML: the family, the pieces, budgets, grid>
+- world/spec.yaml excerpt: <the relevant YAML: the family, its pieces, budgets, grid, look>
 - <files, diagrams, mockups to work from>
 
 ## You may write ONLY
 - <exact files or folders: the task's `writes` from the ledger>
-- <@unity / @blender-live if this task owns that editor for its duration; otherwise do not touch it>
+- <@unity / @blender-live if this task owns that editor; otherwise do not touch it>
 - your scratch folder
 Anything else is out of bounds, including files you think need fixing. Report those instead.
 
@@ -36,30 +39,21 @@ Anything else is out of bounds, including files you think need fixing. Report th
 1. ...
 
 ## Tools and hosts
-- Blender CLI: <path>. Run headless: blender -b --factory-startup --python-exit-code 1 <file> --python <script>.py
-  (the exit code then shows an uncaught exception), the script in your scratch folder, and set
-  bpy.context.preferences.filepaths.save_version = 0 before saving (no .blend1 backup).
-- <a task that writes MASTER.blend: "The user may edit MASTER.blend too. Before changing it, run
-  kit_library.py's changes_since on blender/MASTER.snapshot.json and keep everything the user changed; if your task
-  must change the same thing, stop and return blocked with the diff lines. Edit live through the Blender MCP when it
-  has MASTER.blend open (never headless then), or check the pieces out to blender/work/<task id>/KIT_<FAMILY>.blend, work
-  there, and integrate them back (it refuses if they changed meanwhile). End with changes_since once more (report
-  anything you did not do), save, then save_snapshot." Paste blender-kit-library's "Editing alongside the user" when
-  that skill is not installed.>
-- Python and scripts: <world folder>/.venv/Scripts/python (has PyYAML), run from the world folder;
-  <this skill, absolute>/scripts/spec_validate.py and spec_to_svg.py; other skills' scripts by their absolute path
-  where the task uses them.
+- Blender CLI: <path>. Headless: blender -b --factory-startup --python-exit-code 1 <file> --python <script>.py,
+  the script in your scratch folder, with bpy.context.preferences.filepaths.save_version = 0 set before saving.
+- <a task that writes MASTER.blend: "The user may edit MASTER.blend too. Before changing it, run kit_library.py's
+  changes_since on blender/MASTER.snapshot.json and keep everything the user changed; if your task must change the
+  same thing, stop and return blocked with the diff lines. Edit live through the Blender MCP when it has MASTER.blend
+  open (never headless then). End with save, then save_snapshot.">
+- <a family task after the look gate: "Never write MASTER.blend. Check your pieces out of it headless (checkout reads
+  the file and saves nothing) to blender/work/<task id>/KIT_<FAMILY>.blend and do all your work there.">
+- Python: <world folder>/.venv/Scripts/python (has PyYAML), run from the world folder; other skills' scripts by
+  their absolute path.
 - <Blender MCP / Unity MCP / Substance MCP if this task owns them>
 
-## Found on disk from the previous run (only on a re-dispatch after a crash or a partial or blocked return)
-- <what exists, what is half done, what to keep and what to redo; the earlier brief and report, if any:
-  world/briefs/<task>.attempt<n>-interrupted.md, world/reports/<task>.attempt<n>-interrupted.yaml>
-
-## Acceptance checks (QA will run these; run them yourself first)
-- <check id and plain words, with numbers from the spec>
-- G1-G5, the general checks, in plain words: every output the brief lists exists where it says; nothing outside
-  the files you may write changed; names follow the conventions; the result matches the spec and diagrams; your
-  report's claims match what you measured.
+## Checks (run them yourself before you report complete)
+- <check ids and plain words, with numbers from the spec; with world.qa fast, the hard ones (vrchat-world-qa,
+  "Hard checks") are the ones QA will hold you to>
 
 ## Fallbacks
 - <what to do if a skill or tool is missing>
@@ -73,257 +67,189 @@ End your final message with exactly this block, and nothing after it:
       status: complete | partial | blocked
       outputs: [<files written>]
       measurements: {<check id>: "<measured value>"}
+      renders: [<render paths, for a gate>]
       skills_used: [<names>]
       fallbacks_used: [<what and why>]
       issues: [<for QA or the master; if partial or blocked: what is missing, what would unblock it>]
 ```
 
-On a retry after a QA fail, add a `## Previous attempt` section with the QA verdict's `fixes`, word for word, and say
-that this is attempt N of 3. The previous brief and report stay beside it as `<task>.attempt<n>.*` (`ledger.md`). A
-re-dispatch after a crash or a `partial` or `blocked` return keeps the attempt number and fills in "Found on disk from
-the previous run" instead.
+After a QA fail on a blocker (only blockers come back; the rest goes to the backlog), send the builder the verdict's
+`fixes` for those checks word for word: by `SendMessage` while it is
+alive ("QA failed these checks; fix them and report again"), else as a `## Fix` section added to the original brief,
+with the attempt number. A re-dispatch after a crash or a `partial` or `blocked` return keeps the attempt number and
+adds a `## Found on disk from the previous run` section: what exists, what is half done, what to keep and redo.
 
-## QA brief
+## QA brief (one per milestone)
 
 ```markdown
-# QA <task id> (attempt <n>)
+# <QA-MILESTONE> (attempt <n>)
 
 Do the work yourself: do not spawn subagents. Load `vrchat-world-qa`. You did not build this and must not change it.
 Project: <world folder, absolute>; Unity project: <path>. Scratch folder: <absolute folder outside the project>.
-Stage: <n>. Checklist: <ids> plus G1-G5.
-Builder's brief: world/briefs/<task>.md   Builder's report: world/reports/<task>.yaml
-Spec excerpt: <same as the builder's>
-Writable files of the builder (for G2): <list>. Dispatched at: <UTC time from the ledger log>
-Settings snapshot (projects without git): world/reports/qa/<task>/pre/
-Master edits since the builder returned (not the builder's doing): <file and what changed, or none>
+Mode: <fast: the hard checks of each task's row (vrchat-world-qa, "Hard checks") | strict: every check of each row>
+Recheck only: <the check ids the ledger's `recheck` lists, or "everything">
+Carried from the last milestone: <checks a previous pass could not run, or none>
+
+| Task | Row (vrchat-world-qa, "Checks per task") | Brief | Report | Files it wrote |
+|---|---|---|---|---|
+| <id> | <row> | world/briefs/<id>.md | world/reports/<id>.yaml | <its writes> |
+
+Spec excerpt: <grid, budgets, the families and pieces covered, look>
 Views and diagrams to compare (G4): <view ids, svg paths>
-Look to judge against (X5, X8, L7, G4 per piece): <the spec's look, and the pieces' ref and detail, or "none: world.style">
-Map size for the PBR check (X8): <the family's map_px>
+For the gate (QA-GREYBOX, QA-LOOK): <the renders to make or confirm, and where to put them>
 Live editors you may drive: <@unity / @blender-live, read-only, or none> (the master holds them for you meanwhile)
-Python and scripts (S1, S4, S7): <world folder>/.venv/Scripts/python; <this skill, absolute>/scripts/spec_validate.py
-and spec_to_svg.py, run from the world folder (S7: spec_validate.py --ledger world/ledger.yaml, plus --draft
-world/briefs/draft-tasks.yaml for a planning task)
+Python: <world folder>/.venv/Scripts/python; <this skill, absolute>/scripts/spec_validate.py and spec_to_svg.py
 Accepted deviations (cite as waived_by): <ledger log entries "deviation accepted: ...", or none>
-Skills the user declined (`intake.skills_declined`): <list, or none>: checks that need them are not-run, owner user
-Skills missing but not declined: <list, or none>: checks that need them are not-run, owner qa (verdict incomplete)
-Save evidence under world/reports/qa/<task>/ and end with the verdict block from vrchat-world-qa.
+Skills the user declined: <list, or none>: their checks are not-run, owner user
+Save evidence under world/reports/qa/<QA-MILESTONE>/<task>/ and end with the verdict list from vrchat-world-qa: one
+block per task.
 ```
 
-**Stage QA brief (`small` scale).** The same, once per stage after the stage's last task returns, with a table in
-place of the per-task lines, one row per task: id, checks, brief, report, writable files, dispatched at. Evidence and
-one verdict block per task, as a YAML list, go in `world/reports/qa/stage-<n>/verdict.yaml`, `<n>` being the tasks'
-`stage` (`T-PLAN-01`: stage 2).
-
-## Filled example: stage 5, one family in MASTER.blend
+## Filled example: the lead family
 
 ```markdown
-# T-MOD-EXT: Model the exterior kit
+# T-FAM-EXT: Finish the exterior kit, greybox to exported
 
-Do the work yourself: do not spawn subagents.
+Do the work yourself: do not spawn subagents. Work fast: take the skills' defaults unless this brief says
+otherwise, and do not polish past the checks below. Do not loop on a failing check: give it one honest fix, and if
+it still fails, list it in your report's `issues` (what failed, what you measured, what would fix it) and finish the
+rest. It goes to the user's backlog. Only stop for something that makes the rest of the task impossible.
 
 ## Goal
-Every EXT piece (KIT/KIT_EXT in blender/MASTER.blend) has final geometry in place of its greybox, inside the same
-collection, with the same name, pivot and extents. kit_status = modelled on each piece collection. Everything else in
-MASTER.blend, including anything the user changed, is as it was.
+Every EXT piece (KIT/KIT_EXT in blender/MASTER.blend) modelled to its detail list, unwrapped, textured with
+M_EXT_Brick and M_EXT_Stone and exported, in place in its collection with the same name, pivot and extents;
+kit_status = exported. Look-dev renders of the family for the look gate. Everything else in MASTER.blend, including
+anything the user changed, is as it was.
 
 ## Project
-All paths are relative to C:/Users/me/Worlds/ExampleMarket. Scratch folder: C:/Users/me/AppData/Local/Temp/T-MOD-EXT/.
+All paths are relative to C:/Users/me/Worlds/ExampleMarket. Scratch folder: C:/Users/me/AppData/Local/Temp/T-FAM-EXT/.
 
 ## Load these skills first
-- blender-mesh-topology: finishing each piece's form (what is geometry, at what size, chamfers and joints) and clean
-  low-count topology for the window and door surrounds
-- blender-kit-library: kit piece rules
-- blender-to-unity: mesh hygiene before export
+- blender-mesh-topology: finishing each piece's form (what is geometry, at what size) and clean low-count topology
+- uv-unwrapping: tiling UV0 with tile_project, UV2 packed per mesh
+- pbr-texturing: the brick and stone materials, values and bakes
+- blender-to-unity: the batch FBX export
+- blender-kit-library: work files and kit piece rules
 
 ## Inputs (read only)
 - world/spec.yaml excerpt:
-    grid: {module: 1.0}
-    families: {EXT: {thickness: 0.3, materials: [M_EXT_Brick, M_EXT_Stone]}}
-    budgets: {piece_tris: {EXT: 800}}
+    grid: {module: 1.0, storey_height: 3.0}
+    families: {EXT: {thickness: 0.3, texturing: tiling, texel_density: 512, map_px: 512,
+                     materials: [M_EXT_Brick, M_EXT_Stone]}}
+    budgets: {piece_tris: {EXT: 800}, lightmap: {texels_per_m: 40}}
+    lighting: {baker: progressive}
     pieces:
       - EXT_Wall_2x3_A (box), detail: ["plinth: 0.45 m high, 30 mm proud, chamfered top"]
       - EXT_Window_2x3_A (box), ref: [world/refs/sash_window_01.jpg], detail: ["reveal: 100 mm deep",
         "stone sill: 60 mm projection, 50 mm thick", "sash frame: 50 mm", "glazing bars: 20 mm"]
       - EXT_Door_2x3_A (box), detail: ["door lining: 70 mm architrave", "fanlight: 0.4 m tall", "step: 150 mm"]
-    look: {wear: weathered, references: [world/refs/market_dusk_01.jpg, world/refs/shopfront_02.jpg]}
-- world/diagrams/elevation_square_north_row.svg (and world/mockups/hero_square.png when there are mockups)
+    look: {wear: weathered, lead_family: EXT, references: [world/refs/market_dusk_01.jpg],
+           materials: {M_EXT_Brick: {albedo_srgb: [70, 150], roughness: [0.7, 0.95]}}}
+- world/diagrams/elevation_square_north_row.svg
 - Nearest walkable viewing distance of the facade: 1.5 m (the square's pavement)
 
 ## You may write ONLY
-- blender/MASTER.blend, blender/MASTER.snapshot.json, blender/work/T-MOD-EXT/
+- blender/MASTER.blend, blender/MASTER.snapshot.json, blender/work/T-FAM-EXT/
+- blender/textures/EXT/, blender/substance/EXT/, export/fbx/EXT/
 - @blender-live (the user's Blender has MASTER.blend open; drive it only through the Blender MCP)
 - your scratch folder
 
 ## Steps
-1. Through the MCP, load kit_library.py and run changes_since(r"//MASTER.snapshot.json"). Note what the user
-   changed; if they edited an EXT piece, stop and return blocked with the diff lines.
-2. checkout(r"//work/T-MOD-EXT/KIT_EXT.blend", [the EXT pieces]). Model on that work file headless: for each piece,
-   the final mesh at the collection origin, replacing the greybox mesh data; keep the object name.
-3. Keep the footprint exactly 2 x 0.3 x 3 m; window and door openings where the greybox has them.
-4. Model every item of each piece's detail list at its size, to its references: relief that shows in stereo at
-   1.5 m (blender-mesh-topology's detail_scale.py) is geometry, shallower relief is left to the textures; chamfer
-   every edge players see, never a face that meets the next bay. A piece the spec marks bake: true also gets its
-   high poly in blender/bake/EXT_high.blend (<Part>_high objects, one vertex group per part on the low), built and
-   checked there with its low appended from the work file (high-and-low-poly reference, one scene for the gate and
-   the bake); none of these three is marked.
-5. Assign M_EXT_Brick and M_EXT_Stone only. Apply transforms. Set coll["kit_status"] = "modelled". Save the work
-   file. Render each piece from eye height at 1.5 m and close up, beside its references, for your report.
-6. Through the MCP: integrate(r"//work/T-MOD-EXT/KIT_EXT.blend", [the EXT pieces]). If it refuses, the user edited
-   a piece meanwhile: return blocked with its message. Then changes_since once more (list anything you did not do in
-   your report), bpy.ops.wm.save_mainfile(), save_snapshot(r"//MASTER.snapshot.json").
+1. Through the MCP: changes_since(r"//MASTER.snapshot.json"); if the user edited an EXT piece, stop and return
+   blocked with the diff lines. Then checkout(r"//work/T-FAM-EXT/KIT_EXT.blend", [the EXT pieces]).
+2. Model on the work file headless: final mesh per piece at the collection origin, footprint exactly 2 x 0.3 x 3 m,
+   openings where the greybox has them, every detail item at its size (relief that shows in stereo at 1.5 m is
+   geometry, shallower relief goes to the textures; chamfer every edge players see, never a face that meets the next
+   bay). kit_status = modelled.
+3. UVs: UV0 by uv_audit.tile_project(pieces, tile_m=1.0, material="M_EXT_*") (512 px at 512 px/m), never Cube
+   Projection; UV2 on every render mesh, packed per mesh for its own lightmap square at 40 texels/m (the per-mesh
+   sizing in the stages reference, pasted below). kit_status = uv.
+4. Textures: M_EXT_Brick and M_EXT_Stone at 512, base colour, normal and metallic-smoothness, weathered, inside the
+   look targets; pbr_check.py --tiling clean (tile_flatten.py when it fails). kit_status = textured.
+5. Through the MCP: integrate(r"//work/T-FAM-EXT/KIT_EXT.blend", [the EXT pieces], materials="work"); if it refuses,
+   return blocked with its message. Export one FBX per piece to export/fbx/EXT/ with blender-to-unity's batch export;
+   kit_status = exported. changes_since once more, save, save_snapshot.
+6. Look-dev renders (EEVEE, each material's own nodes) of the pieces close up and from the spec views square_north
+   and square_east, in neutral light and in the mood light, into world/reports/T-FAM-EXT/.
 
 ## Tools and hosts
-- Blender CLI: C:/Users/me/.blender/blender-5.2.2/blender.exe, headless on the work file only (never on MASTER.blend,
-  which is open in the live Blender): blender -b --factory-startup --python-exit-code 1 <file> --python <script>.py,
-  with bpy.context.preferences.filepaths.save_version = 0 set before saving.
+- Blender CLI: C:/Users/me/.blender/blender-5.2.2/blender.exe, headless on the work file only.
 - Blender MCP (execute_blender_code) for MASTER.blend: changes_since, checkout, integrate, save, save_snapshot.
 
-## Acceptance checks
-- M1 names, identity transforms, pivot at the bottom-left corner, extents match Size
-- M2 LOD0 <= 800 tris per piece
-- M3 no n-gons, no edges shared by 3+ faces, no loose vertices
-- M5 the three pieces share boundary vertices when snapped side by side
-- G4 each piece matches its detail list (sizes within 10%) and references, from eye height at 1.5 m and close up
-- G1-G5 as in the template
+## Checks (run them yourself before you report complete)
+- M1 names, identity transforms, pivot bottom-left, extents match Size; M2 LOD0 <= 800 tris; M3 no n-gons, no edges
+  shared by 3+ faces, no loose geometry
+- U4 a UV2 on every render mesh, inside 0-1, no overlaps, gaps >= 2 texels at each mesh's own square
+- X1 materials named and every slot filled; X2 maps load at <= 512; X3 metallic in R, smoothness in A, OpenGL normals
+- E1 one FBX per piece; E2 a re-import is at scale 1, rotation 0, the piece's size; E4 two UV channels per mesh
 
 ## Fallbacks
-- No blender-mesh-topology: plain quads, no n-gons, merge by distance, and keep bevels to the front face only.
-
-## Report
-(the block above)
+- No uv-unwrapping: Smart UV Project, margin method Fraction, island margin half each mesh's gap.
+- No pbr-texturing: the Blender procedural route in the orchestration skill's texturing reference (pasted below).
 ```
 
 ## Filled essentials for the other tasks
 
 Expand each into the template: these are the parts that differ per task. Writes are always the task's row in the
-`stages.md` write table, copied into the ledger's `writes`.
+`stages.md` write table, copied into the ledger's `writes`. Each `Checks:` list is the task's whole row in
+`vrchat-world-qa`; with `world.qa: fast` the builder and QA hold it to the hard ones.
 
-**Stage 1, T-MOCK-01 (concept artist).** Goal: hero view per zone, key interiors, one swatch sheet per family idea,
-a straight-on view of each kit facade. Load: none (paste `mockups.md`). Checks: C1-C4. Fallback: none; the stage is
-skipped without an image tool.
+**Stages 1-3, T-PLAN (planner).** Goal: mockups if `world.mockups` is true, then a spec that validates with every
+piece, family and assembly complete, diagrams generated, every later task drafted into
+`world/briefs/draft-tasks.yaml`. Load: none. Paste `world-spec.md` (and point to `example-spec.yaml`), from
+`stages.md` the task-id, dependency and write tables, from `ledger.md` the `tasks[]` fields, `mockups.md` when there
+are mockups, and the script commands: `spec_validate.py world/spec.yaml --footprints`, `spec_to_svg.py world/spec.yaml
+--out world/diagrams`, `spec_validate.py world/spec.yaml --ledger world/ledger.yaml --draft
+world/briefs/draft-tasks.yaml`. A light players switch: also `vrchat-lighting-and-baking`. Checks: S1-S7, P1-P4,
+plus C1-C4 with mockups.
 
-**Stage 2, T-SPEC-01 (planner).** Goal: a `spec.yaml` that validates, diagrams generated, stage 3-13 tasks drafted
-into `world/briefs/draft-tasks.yaml` (the master merges them into the ledger). Load: none. Paste what drafting needs:
-`world-spec.md` (and point to `example-spec.yaml`); from `stages.md` the task-id table, the write table and the gate
-dependencies table; from `ledger.md` the `tasks[]` fields. Python and scripts: the venv's python and the absolute
-paths of `spec_validate.py` and `spec_to_svg.py`, run from the world folder, with the commands: `spec_validate.py
-world/spec.yaml --footprints`, `spec_to_svg.py world/spec.yaml --out world/diagrams`, and `spec_validate.py
-world/spec.yaml --ledger world/ledger.yaml --draft world/briefs/draft-tasks.yaml`. When the brief has a light
-players switch, also load `vrchat-lighting-and-baking`: it decides the switch method, and lighting states go in the
-zone's `lighting_states`. Inputs: brief, intake answers, mockups. Checks: S1-S7.
+**Stage 4, T-GREY (integrator, live Blender or headless).** Goal: MASTER.blend with every zone's envelope in `SHELL`,
+every piece as a box collection at its exact extents in `KIT`, every assembly in `ASM`, the `PLACEMENTS` layout and
+scale figures in `REF`; `audit_kit` clean; walkthrough renders and plan and elevation overlays in
+`world/reports/T-GREY/`. Load: `blender-kit-library`. Paste the kit rules from `stages.md` and the
+`kit_library.py` path. Checks: B1-B8.
 
-**Stage 3, T-KIT-PLAN (planner).** Goal: complete `pieces`, `families`, `assemblies` (with `uses` counts), with
-corners, ends and trims; diagrams regenerated and `draft-tasks.yaml` updated when families or assemblies changed.
-The report lists in `issues` every approved piece, zone or elevation renamed or removed (compare with
-`world/spec.approved.yaml`): those re-open the spec gate. Checks: P1-P4, S1, S3.
+**Stages 5-9, T-FAM-STR (kit artist, after the look gate).** As the filled example, but on a work file only: checkout
+headless from the MASTER.blend on disk, model, unwrap, texture and export there, and leave the work file for
+`T-DRESS`; no look-dev renders. Start from the approved look (the lead family's materials and the gate's notes). A
+trim family fixes its strip layout in `blender/substance/<FAMILY>/layout.md` before its UVs. Checks: M1-M8, M10,
+U1-U7, X1-X10, E1-E4.
 
-**Stages 1-3 in small mode, T-PLAN-01 (planner, `stage: 2`).** The three briefs above merged: mockups if
-`world.mockups` is true, then a validating spec with pieces, families and assemblies complete, diagrams generated,
-stage 4-13 tasks drafted. Load: none. Paste the same as for T-SPEC-01 (`world-spec.md`, the three `stages.md` tables,
-the `tasks[]` fields, the script paths and commands; `vrchat-lighting-and-baking` for a switchable light), plus
-`mockups.md` when there are mockups, which it then writes in `world/mockups/`. Checks: S1-S7,
-P1-P4, plus C1-C4 with mockups; QA writes `world/reports/qa/stage-2/`.
+**Stages 5-9, T-FAM-SHELL (kit artist, after the look gate).** Goal: every zone's `SHL_` objects finished in place on a
+work file (`checkout(work, ["SHELL_<Zone>", ...])`): final geometry, UV0 and a UV2 packed for each object's own
+footprint, the finished material from `zones[].shell[].material`, one FBX per zone in `export/fbx/SHELL/`. It never
+moves an object to `PLACEMENTS` or deletes the envelope. Checks: M3-M6, B8, U1-U7, X1-X5, E1-E4.
 
-**Stage 4, T-GREY-EXT (kit modeller).** Goal: every EXT piece as a collection of box geometry at its exact extents,
-pivot bottom-left, openings cut, `kit_status = grey`. Load: `blender-kit-library`. Checks: B1. Fallback: the kit rules
-in `world-spec.md` and this skill's `scripts/kit_library.py`.
+**Stage 8, T-DRESS (integrator).** Goal: every family's and the envelope's work file integrated into MASTER.blend
+(`materials="work"`), every piece `kit_status = exported`, assemblies checked with final pieces and sockets added,
+props and dressing placed within budget, variants ordered so no two identical ones touch, breakers at irregular
+spacing on long runs. Load: `blender-kit-library`. Checks: A1-A5, M9.
 
-**Stage 4, T-GREY-ASM-SHOPFRONT-A (integrator).** Goal: the one collection `ASM_ShopFront_A` under `ASM` in MASTER.blend,
-built from instances of the pieces with the spec's `uses` counts, plus socket empties. Load: `blender-kit-library`.
-Checks: B2-B3 on the assembly.
-
-**Stage 4, T-GREY-MASTER (integrator, live Blender or headless without the Blender MCP).** Goal: the `PLACEMENTS`
-collection laid out from `zones[].placements` with instances of pieces and assemblies, scale figures per zone in
-`REF`. Pieces sit in or on the envelope built by `T-GREY-SHELL-<ZONE>`, never in place of it. Checks: B2-B7, with overlays against `plan_<zone>.svg` and
-`elevation_<id>.svg`.
-
-**Stage 5, T-MOD-MASTER (integrator).** Goal: the greybox views spot-checked with the modelled pieces. Checks: M9.
-
-**Stage 6, T-UV-EXT (UV artist).** Goal: UV0 tiling at 512 px/m; a UV2 on every kit render mesh (LODs and probe-lit
-props too, not `_COL`), inside 0-1, no overlaps; on the lightmapped ones, gaps of at least 2 texels packed for the
-worst case (UV2 bounding box filling the tile) and at least 1 texel to the tile edge; `kit_status = uv`. Give the
-world's `texels_per_m`, its `lighting.baker` and each piece's `lightmap_scale`, and paste stage 6's per-mesh sizing
-from `stages.md` into the steps: the builder sizes each modelled mesh's `--map` and gap from its real surface area,
-never from the spec's footprint table, which plans the fill only. Tiling UV0 by
-`uv_audit.tile_project(pieces, tile_m=1.0, material="M_EXT_*")` (the 512 px tile at 512 px/m: 1 m, phase 0 at each
-pivot), never Cube Projection, outside corners left to their trim. Load: `uv-unwrapping` (+ `rizomuv-uv-pipeline` if
-RizomUV is installed). Checks: U1-U7, the UV2 audit run per mesh as `uv_audit ... --layer 1 --lightmap --map <--map>
---pad 2`. Fallback: stage 6's Smart UV Project route in `stages.md`, noted in the QA brief.
-
-**Stage 7, T-TEX-TRIM-LAYOUT (texture artist).** Goal: the trim sheet's strip layout (strip heights in pixels, which
-strip is which trim) in `blender/substance/<FAMILY>/layout.md`, before the trim family's UVs. Load: none (paste
-`texturing.md`). Checks: X6.
-
-**Stage 7, T-TEX-EXT (texture artist).** Goal: `M_EXT_Brick`, `M_EXT_Stone` with base colour, normal and packed
-metallic-smoothness maps at the family's `map_px` (channel plan in `texturing.md`), a detail map where the family
-has `detail_map: true`, matching the swatch mockups, `look.references` and the `look.materials` targets, worn to
-`look.wear`. Every signal of a unique map from 3D space (bakes, Object-coordinate procedurals, Box-projected
-images); the tiling maps even at tile scale (`pbr_check.py --tiling`, `tile_flatten.py` when it fails); `bake: true`
-pieces baked from their highs with `bake_maps.py --engine auto --prefer <tools.mesh_baker>` (`--explode` where parts
-sit close; one baker per texture set), the report, with the baker that ran and why, kept beside the maps. Load: `pbr-texturing` (without it, paste `texturing.md`); the Substance MCP if available. Paste the
-spec's `look`. Self-check with `pbr_check.py` and `texture_seams.py` before reporting. When EXT is
-`look.lead_family`, its QA's look-dev renders go to the user at the look gate. Checks: X1-X5, X7-X10.
-
-**Stage 8, T-ASM-SHOPFRONT-A (integrator).** Goal: the assembly checked with final pieces, sockets added. Checks:
-A1-A5, M9.
-
-**Stage 8, T-DRESS-SQUARE (integrator).** Goal: props and trims placed from the spec, plus dressing within budget,
-variants ordered so no two identical ones touch and no sequence repeats, breakers at irregular spacing on long runs.
-Checks: A1-A5, M9.
-
-**Stage 9, T-EXP-EXT (exporter).** Goal: one FBX per EXT piece in `export/fbx/EXT/`, `kit_status = exported`
-(exported from a work file checked out just before, the status then set in MASTER.blend). Load:
-`blender-to-unity`. Checks: E1-E4. Fallback: the export settings listed in `stages.md`.
-
-**Stage 10, T-UNITY-IMPORT (Unity integrator).** Goal: one folder, FBX and prefab variant per piece, family materials
-in `_Shared/`, import settings as `stages.md` lists. Load: `blender-to-unity` (install its `KitImport.cs`, and end with
-its `Check()` output in the report). Writes: the stage-table row, which includes `Assets/World/Editor/` for
-`KitImport.cs` on the first import. Checks: N1-N3.
-
-**Stage 10, T-UNITY-SYNC-MASTER (Unity integrator).** Goal: Unity's `PLACEMENTS` root matches Blender's `PLACEMENTS`
-collection (scope `PLACEMENTS`), snapshot committed (ASM scopes synced first). Load: `blender-unity-placement-sync`. Writes include MASTER.blend only through
-the sync's apply step. Checks: N4, N5. Conflicts go to the master, who asks the user.
-
-**Stage 10, T-UNITY-SETUP (Unity integrator).** Goal: VRChat layers and collision matrix set up first (self-check:
-`UpdateLayers.AreLayersSetup()` and `UpdateLayers.IsCollisionLayerMatrixSetup()` both true), then scene descriptor,
-spawns, respawn height, reference camera, colliders, static flags and instancing as planned in the brief, and a
-VRC Mirror Reflection at each `zones[].mirrors` slot (paste them: centre, facing, size), off by default, with Reflect
-Layers Player and MirrorReflection, never PlayerLocal. The SDK's VRCMirror prefab is a Unity Quad facing -Z: place it
-at position (-x, z, -y) from the slot's centre, Y rotation 180 - rot, scale (width, height, 1). Load:
-`vrchat-world-sdk-setup`, `unity-batching-and-instancing`. Checks: N6, N7 (N7 covers the mirror's layers).
-
-**Stage 10, T-UNITY-PLATFORM (Unity integrator).** Goal: Android and iOS texture overrides (1024 or below), a mobile
-shader per material, per-platform objects; a missing build module reported as a user action. Load:
-`vrchat-texture-and-vram`, `vrchat-world-sdk-setup`. Checks: N8.
+**Stage 10, T-UNITY (Unity integrator).** Goal: import (one folder, FBX and prefab variant per piece, family materials
+in `_Shared/`, `KitImport.cs` and `ShellImport.cs`, `Check()` output in the report), placement sync (assemblies, then
+`PLACEMENTS`), VRChat setup (layers and collision matrix first, then descriptor, spawns, respawn height, reference
+camera, colliders, static flags, instancing, mirrors at their slots, off, Reflect Layers Player and
+MirrorReflection), and the Android and iOS overrides. Paste stage 10 of `stages.md`. Load: `blender-to-unity`,
+`blender-unity-placement-sync`, `vrchat-world-sdk-setup`, `unity-batching-and-instancing`, `vrchat-texture-and-vram`.
+Conflicts go to the master. Checks: N1-N8.
 
 **Stage 11, T-LIGHT (lighting artist).** Goal: baked lighting within `budgets.lightmap`, avatars lit everywhere, every
-lightmapped renderer keeping its UV2 gaps at 2 texels (paste the `--footprints` table); occlusion culling baked,
-and Turn Off Mirror Occlusion unticked on each mirror unless objects flicker. Lights, colours and contrast follow
-`look.lighting_mood` (paste it); bake with the lighting skill's final-quality settings. A piece with `lod_lightmap:
-false`: Receive Global Illumination = Light Probes on its LOD1+ renderers. A zone with `lighting_states`: paste the
-lighting-states list from `stages.md`, stage 11 (copies under `LIGHT_STATES` outside the `PLACEMENTS` root, originals
-kept with their renderers off), and have the report tell the user that layout edits in a switched zone go to the
-originals under `PLACEMENTS` (selected in the Hierarchy) or to Blender, never to the copies. A `T-LIGHT-<n>` after stage 12
-keeps the state parents the `T-UDON` scripts reference and adds I1 to its checks. Writes: the stage-table row. Load:
-`vrchat-lighting-and-baking`. Checks: L1-L7.
+lightmapped renderer keeping its UV2 gaps (paste the `--footprints` table), occlusion culling baked, lights
+following `look.lighting_mood`; preview bakes while iterating, one final bake. A zone with `lighting_states`: paste the
+lighting-states list from `stages.md`. Load: `vrchat-lighting-and-baking`. Checks: L1-L7.
 
-**Stage 12, T-UDON-SHOP-DOORS (Udon developer).** Goal: the interaction as described in the spec, synced as
-specified, no `Update()`. Load: `vrchat-udon`; for a light switch also `vrchat-lighting-and-baking` (every state
-copy enabled at load, all but the starting one disabled in `OnEnable`). Checks: I1-I4.
+**Stage 12, T-UDON (Udon developer).** Goal: every system in `interactivity`, synced as specified, no `Update()`, each
+pressed once in ClientSim before reporting. Load: `vrchat-udon`; `vrchat-lighting-and-baking` for a light switch.
+Checks: I1-I4.
 
-**Stage 13, T-OPT (optimiser).** Goal: every budget measured on PC and estimated for the mobile platforms from the
-import overrides (the real mobile builds are T-BUILD's), and met; a report of the numbers.
-Load: `vrchat-world-optimization`. Geometry or UV problems are reported back as new tasks, not fixed here. Checks:
-O1-O4.
-
-**Stage 13, T-BUILD-QUEST (optimiser).** Goal: the build target switched, the Quest budgets and the 100 MB limit
-measured on the real build, SDK validation and console clean, ClientSim
-walk passed, `world/reports/build-quest.md` written; uploads and on-device tests listed for the user. The Pipeline
-Manager keeps the world's blueprint ID across target switches in this one project: nothing to attach. The last
-build task ends by switching the build target back to Windows. Load: `vrchat-world-sdk-setup`. Checks: O5.
+**Stage 13, T-SHIP (optimiser).** Goal: every budget measured and met (PC measured, mobile estimated, then each
+platform built and measured for real, the 100 MB limit on mobile), SDK validation and console clean on every
+platform, ClientSim walk passed, publish fields drafted, the reports written, the build target back on Windows;
+uploads and on-device tests listed for the user. Geometry or UV problems go back as `T-FAM-<FAMILY>-<n>` tasks. Load:
+`vrchat-world-optimization`, `vrchat-world-sdk-setup`. Checks: O1-O5.
 
 **Any stage after 4, T-RENAME-EXT-DOOR-2X3-A (integrator).** Goal: the piece renamed, and its FBX and Unity asset
-once they exist: its collection renamed in MASTER.blend, which every instance follows. Never deleted and re-placed, so placement ids survive; after stage 10, a placement merge that carries the rename into Unity. Ordering: `stages.md`, "Gate
-dependencies"; its `stage` is the ledger's stage when it is added. Load: `blender-kit-library`,
-`blender-unity-placement-sync`. Writes: the stage-table row, with `world/placements/`. Checks: B2-B3, M9 (every
-earlier placement keeps its id, position and rotation), and N4-N5 after stage 10.
+once they exist: its collection renamed in MASTER.blend, which every instance follows. Never deleted and re-placed, so
+placement ids survive; after stage 10, a placement merge that carries the rename into Unity. Ordering: `stages.md`,
+"Dependencies". Load: `blender-kit-library`, `blender-unity-placement-sync`. Checks: B2-B3, M9 (every earlier
+placement keeps its id, position and rotation), and N4-N5 after stage 10.

@@ -9,37 +9,24 @@ value. Checks marked *advisory* can only produce `pass-with-notes`; every other 
 
 ## Checks per task
 
-G1-G5 apply to every task. Run the rest for the task you are checking (`<FAMILY>` is `WORLD` when one
-`KIT_World.blend` holds every family):
+G1-G5 apply to every task. Run the rest for the task you are checking (`vrchat-world-orchestration`'s tasks; a task
+of another pipeline takes the rows of the stages it covers):
 
 | Stage | Task | Checks |
 |---|---|---|
-| 1 | `T-MOCK-01`, or `T-MOCK-<ZONE>` per zone | C1-C4 |
-| 2 | `T-SPEC-01` | S1-S7 |
-| 3 | `T-KIT-PLAN` | P1-P4, S1, S3 |
-| 1-3, small scale | `T-PLAN-01` | S1-S7, P1-P4; C1-C4 when there are mockups |
-| 4 | `T-GREY-<FAMILY>` (a KIT file) | B1 |
-| 4 | `T-GREY-ASM-<name>` (an ASM file) | B2, B3 |
-| 4 | `T-GREY-SHELL-<ZONE>` | B8 |
-| 4 | `T-GREY-MASTER` | B2-B7 |
-| 5 | `T-MOD-<FAMILY>` | M1-M8, M10 |
-| 5 | `T-MOD-SHELL-<ZONE>` | M3-M6, B8 |
-| 5 | `T-MOD-MASTER` | M9 |
-| 6 | `T-UV-<FAMILY>`, `T-UV-SHELL-<ZONE>` | U1-U7 |
-| 7 | `T-TEX-TRIM-LAYOUT` | X6 |
-| 7 | `T-TEX-<FAMILY>` | X1-X5, X7-X10 |
-| 7 | `T-TEX-SHELL-<ZONE>` | X1-X5 |
-| 8 | `T-ASM-<name>` (its ASM file), `T-DRESS-<zone>` (MASTER.blend) | A1-A5, M9 |
-| 9 | `T-EXP-<FAMILY>`, `T-EXP-SHELL` | E1-E4 |
-| 10 | `T-UNITY-IMPORT` | N1-N3 |
-| 10 | `T-UNITY-SYNC-<scope>` | N4, N5 |
-| 10 | `T-UNITY-SETUP` | N6, N7 |
-| 10 | `T-UNITY-PLATFORM` | N8 |
+| 1-3 | `T-PLAN` | S1-S7, P1-P4; C1-C4 when there are mockups |
+| 4 | `T-GREY` | B1-B8 |
+| 5-9 | `T-FAM-<FAMILY>` (one family, greybox to exported) | M1-M8, M10, U1-U7, X1-X10, E1-E4 |
+| 5-9 | `T-FAM-SHELL` (every zone's envelope) | M3-M6, B8, U1-U7, X1-X5, E1-E4 |
+| 8 | `T-DRESS` | A1-A5, M9 |
+| 10 | `T-UNITY` | N1-N8 |
 | 11 | `T-LIGHT` | L1-L7 |
-| 12 | `T-UDON-<id>` | I1-I4 |
-| 13 | `T-OPT` | O1-O4 |
-| 13 | `T-BUILD-<platform>` | O5 |
+| 12 | `T-UDON` | I1-I4 |
+| 13 | `T-SHIP` | O1-O5 |
 | Any, after 4 | `T-RENAME-<PIECE>` (a piece renamed after the greybox) | M9 (B2-B3 within it), N4-N5 after stage 10 |
+
+Checks that do not apply to the task are `n/a` (X6 without a trim family, M10 without `bake: true` pieces, N8 in a
+PC-only world).
 
 **Single MASTER** (the default layout, and the only one `vrchat-world-orchestration` builds: `qa_measure` reports
 `layout: single`).
@@ -49,16 +36,48 @@ the file-based checks this way:
 | Check | In a single MASTER |
 |---|---|
 | `B1`, `M1`-`M8`, U, X, `E1` (the "KIT file") | The pieces of that family in MASTER.blend (`qa_measure --pieces "<FAMILY>_*"` on MASTER.blend), or on the work file the task left in `blender/work/<task>/` when MASTER.blend is open in the live Blender (then confirm MASTER.blend holds the same: G5) |
-| M, U, X, `E1` on a shell task (`T-<STAGE>-SHELL-<ZONE>`) | The zone's `SHL_` objects in `SHELL_<Zone>` (and `CEIL_<Zone>`): `qa_measure` `shell_zones` for the zone's `kit_status` (smoothing from `modelled`, UV2 from `uv`, materials from `textured`), and each tool the check names run on those objects (topology audit, `uv_audit`, `pbr_check`, `texture_seams`), or on the work file the task checked the zone out to |
+| M, U, X, `E1` on a shell task (`T-FAM-SHELL`) | The zone's `SHL_` objects in `SHELL_<Zone>` (and `CEIL_<Zone>`): `qa_measure` `shell_zones` for the zone's `kit_status` (smoothing from `modelled`, UV2 from `uv`, materials from `textured`), and each tool the check names run on those objects (topology audit, `uv_audit`, `pbr_check`, `texture_seams`), or on the work file the task checked the zone out to |
 | `B2`, `A1` | The `ASM_` collections and the `PLACEMENTS` collection hold only collection instances, zone and socket empties; review aids in `REF`, the envelope's meshes in `SHELL` and `CEILINGS` (`shell_meshes`, never stray; B8); a collection still named `MASTER` is a FAIL (legacy name: migrate it); no `layout_problems` (every piece inside `KIT`, every assembly inside `ASM`, both excluded from the view layer) |
 | `B3` | Nothing is linked: `libraries` empty; no piece mesh duplicated into the layout or an assembly (no `stray_meshes`) |
 | `M9`, `A2` | The kit_status and `instance_offset` of `pieces[]` in MASTER.blend, in place of `linked_pieces[]`; every earlier placement unchanged unless the brief asked |
 | `A3` | Compare only placements whose `assembly` is null with `zones[].placements`; the others are inside an assembly, compared with its `uses` |
 | `G5` (nothing outside `writes`) | Also: the task kept the user's edits. Its report lists the `changes_since` lines it found before and after; anything the task changed that the user had changed is a fail unless the user agreed (the log says so) |
 
-A builder's brief may list only some of these as its own acceptance checks; QA still runs the whole row. A task of a
-kind not listed: run the checks of its stage that touch the files it writes, and say which in `notes`. A task split by
-piece (`T-UV-PROP-2`) is checked on its own pieces: `qa_measure --pieces <its pieces>`.
+A builder's brief may list only some of these as its own checks; QA still runs the whole row (or, in `fast` mode, its
+hard checks: below). A task of a kind not listed: run the checks of its stage that touch the files it writes, and say
+which in `notes`. A task limited to some pieces (`T-FAM-PROP-2`) is checked on its own pieces: `qa_measure --pieces
+<its pieces>`.
+
+## Hard checks (fast mode)
+
+When the QA brief says `Mode: fast` (`vrchat-world-orchestration`'s default, `world.qa: fast`), run only the checks
+below that are in each task's row, read as the second column says. They are the ones that break a build, an import,
+placement sync or the bake, or that cost a lot to fix once later work sits on them. Everything else in the row is
+advisory: do not run it for its own sake, but a PROBLEM line a hard check's run prints for an advisory check goes in
+`notes` (it costs nothing). Whether the world looks right (G4, B5-B7, X5, A5, L7) is judged by the user at the gates,
+from the renders the brief asks for; X8's numbers go beside them as notes.
+
+| Check | In fast mode |
+|---|---|
+| `G1`, `G3` | As written |
+| `S1`, `S7` | The spec validator with the ledger (and the draft) reports no errors |
+| `B1`, `B2`, `B8` | As written |
+| `B4` | The top overlay against each plan, nothing more than half a module off |
+| `M1`, `M2`, `M8` | As written |
+| `M3` | `qa_measure`'s fields only: no n-gons, no edges shared by 3+ faces, no loose geometry, no coplanar overlaps; no section renders |
+| `U4` | A UV2 on every render mesh, inside 0-1, no overlapping or stacked charts, no gap under 1 texel at the mesh's footprint (gaps of 1-2 texels and edge margins under 1 texel are notes) |
+| `X1`, `X2`, `X3` | As written |
+| `E1`, `E2`, `E4` | As written |
+| `A1`, `A2` | As written |
+| `N1`, `N3`, `N4`, `N7`, `N8` | As written |
+| `L1`, `L2`, `L5` | As written |
+| `L4` | The probe samples at the test points (`GetInterpolatedProbe`); capsule renders only when the brief asks for them |
+| `I1`, `I4` | As written |
+| `O1`, `O2` | As written |
+| `O5` | Builds with no SDK validation or console errors and passes a ClientSim walk; the 2-client Build & Test is `not_run`, owner user, unless the SDK is signed in |
+
+A fast pass records each check it skipped as nothing at all: list only what ran. Its verdict follows the usual rules
+over the checks that ran; a hard check it could not run is `not-run` as usual.
 
 ## Tools
 
@@ -140,7 +159,7 @@ prints is a failure of the check listed here; NOTE lines are advisory. `objects`
    failing that, after the builder brief's own modification time.
 3. A follow-up the master asked for within the same attempt counts as the builder's work.
 4. `ProjectSettings/*.asset` newer than dispatch: compare values with the snapshot the master takes at dispatch
-   (`world/reports/qa/<task>/pre/`); a re-save with no value change does not count. Without a snapshot, say in
+   (when the QA brief names one); a re-save with no value change does not count. Without a snapshot, say in
    `notes` that a value change cannot be ruled out.
 5. A file in `Packages/` with a new date: compare it with the package zip the Creator Companion keeps
    (`%LOCALAPPDATA%/VRChatCreatorCompanion/Repos/<package>/<package>-<version>.zip`, observed 2026-10-16); identical
@@ -237,7 +256,7 @@ and U7: those parts are `not-run` with `needs: uv-unwrapping`, their owner by th
 | X3 | Channel packing for Unity's Standard shader: `_MetallicGlossMap` R = metallic, A = smoothness (1 - roughness), G and B unused; occlusion, if any, its own map (Standard reads its G); never a glTF-style ORM map. Base colour sRGB; metallic-smoothness, occlusion and normal maps linear (Non-Color in Blender); normal maps OpenGL (Y+), as Blender bakes them | `qa_measure` `images[]` (`channels`, `colorspace`, `alpha_mode`); the channel values with Blender's image API (`pixels.foreach_get`) |
 | X4 | Tiling materials repeat without a seam and without a grid: no seam along any part of a wrap edge (the worst of 16 windows of each edge under 1.5 x the texture's own p99.9 step) or along its whole length (the full-length seam under 1.3: a brick's or a plank's own joints hide that one from the windows), on colour and smoothness; no aligned band (over 0.4 of its detail); a map that is copies of a smaller tile judged on one copy, no tile-scale variation that draws a grid once the map repeats (base colour `lf` under 0.011: calibrated on 20 library tiles, the six with an obvious grid measured 0.0118-0.0205), no distinctive feature inside the tile (one pale stone, one crack) in its 3 x 3 composite; trim sheets: no seam along U, and their variation along U is a NOTE only (not calibrated), judged in the composite | `qa_measure --pbr "<the family's tiling maps>" --pbr-tiling` (`--pbr-trim` for a trim sheet): each `[qa] PROBLEM pbr ...` seam or tile-scale line fails X4 (`pbr-texturing`'s `tile_flatten.py` is the fix for the variation); the 3 x 3 composite from `pbr_check.py --tiling --out <scratch>` for the features; `--tile-seam <png>` gives the older whole-edge ratio for any PNG |
 | X5 | Materials read as intended, against the mockups, the spec's `look.references` and `look.materials.<M>.ref` (without any of them, `world.style` and the piece `desc`s): colour and value under flat and studio light (albedo as stored); roughness, metal and relief under look-dev light (a glossy surface shows a tight highlight and a rough one a broad, soft one; metal reflects its surroundings, tinted by its base colour, with no diffuse shading; relief lit from above reads raised, not dented); wear at the level `look.wear` names | `qa_measure --view <spec view> --color texture --light flat` and `--light studio` (Workbench: base colour only, it ignores roughness, metallic and normal maps), plus `--light lookdev` from the same views and one close-up per material (`--isolate <Piece> --view ...`): EEVEE with each material's own nodes under a fixed neutral light; `references/visual-review.md`. These renders are what the pipeline's look gate shows the user |
-| X6 | Trim layout (`T-TEX-TRIM-LAYOUT`, before the trim family's UVs): `blender/substance/<FAMILY>/layout.md` (the trim family's code) names every strip with its pixel rows and the trim pieces that use it; the strips fit the family's `map_px` without overlapping; each strip's height is its trim's real height at the family's `texel_density`, within 10%; the trim family's UV brief cites the file | Read the layout; sum the rows against `map_px`; heights against the spec's trim pieces |
+| X6 | Trim layout (the trim family's first step, before its UVs): `blender/substance/<FAMILY>/layout.md` (the trim family's code) names every strip with its pixel rows and the trim pieces that use it; the strips fit the family's `map_px` without overlapping; each strip's height is its trim's real height at the family's `texel_density`, within 10%; the trim family's UV brief cites the file | Read the layout; sum the rows against `map_px`; heights against the spec's trim pieces |
 | X7 | Source files saved (`.sbs`, `.spp` or the node-setup `.blend`) next to the exports, so a map can be remade | List files |
 | X8 | PBR values: every map of the family passes the PBR check. Base colour: dielectric luma within 30-240 sRGB at its 1st and 99th percentiles (under 50 is a note), raw metal at least 160 at its 5th (under the guide's 180 is a note: measured titanium is 171); metallic binary (more than 10% of the map between 0.1 and 0.9 fails, over 2% is a note); smoothness in the metallic-smoothness map's A channel; normal maps unit-length, not pointing into the surface and OpenGL (Y+, from the correlation of their mixed derivatives); every map a power of two and no larger than `map_px`; inside the spec's `look.materials` targets (`albedo_srgb`, `roughness`, `metal`) where it gives them. NOTE lines are advisory | `qa_measure --pbr "blender/textures/<FAMILY>/*.png" --map-px <map_px> --pbr-targets '<look.materials as JSON>'` (the trim family's maps too): each `[qa] PROBLEM pbr ...` line fails X8, each `[qa] NOTE pbr ...` line goes in `notes`; the `pbr` field is the evidence. A map whose name does not end in `_BaseColor`, `_MetallicSmoothness` or `_Normal` is not judged: say so in `notes` |
 | X9 | No visible texture seams: on every unique or atlas textured mesh, no UV seam whose colour or normal step is over 3 times the texture's own (`visible_m` 0; a normal map's seams on hard edges are folds the low makes on purpose, `folds_m`, and `--hard-deg 180` judges them too), and every seam in the 2-3 band looked at in a close render; across the placed kit, no joint between pieces of a tiling family where the pattern jumps. Every texture signal on a unique layout comes from 3D space (bakes, Object-coordinate procedurals, Box-projected images, tri-planar fills), so a failure names its cause | `texture_seams.py -- --objects "<FAMILY>_*" --image <its BaseColor>` and again with `--kind normal --image <its Normal>` on the pieces (a work file with them in the view layer), and `--joints` on the `PLACEMENTS` empties for each tiling material: exit 1 fails X9; `look_m` and `t_junctions` go in `notes` (a busy periodic texture can hide a phase jump from this ratio: U7's offsets are the gate for that) |
@@ -273,7 +292,7 @@ G4 covers the final views against the mockups.
 | N3 | Import settings: Read/Write off, Generate Lightmap UVs off, no cameras or lights, Animation Type None; each model root at rotation 0,0,0 and scale 1 (X -90 or 270 means the FBX was exported with Bake Space Transform off, which a Blender re-import in E2 does not show) | Unity MCP `execute_code` reading `ModelImporter` |
 | N4 | Placement sync committed for every scope; the last merge reports 0 conflicts and 0 blocked | Placement report |
 | N5 | Spot check: three placements compared Blender vs Unity, numerically (ids; positions after `(-x, z, -y)`; a Blender rotation about Z is the negative Unity rotation about Y) and visually from the same camera | `qa_measure` on MASTER.blend (`placements`; `--view` without the Blender MCP); `references/visual-review.md` |
-| N6 | Static flags as planned (the plan is in the T-UNITY-SETUP brief and report); instanced pieces are not Batching Static, and their materials have Enable GPU Instancing on, Standard (PC) and `VRChat/Mobile/Standard Lite` alike; only `VRChat/Mobile/Lightmapped`, which has no instancing variant, is exempt | Unity MCP |
+| N6 | Static flags as planned (the plan is in the T-UNITY brief and report); instanced pieces are not Batching Static, and their materials have Enable GPU Instancing on, Standard (PC) and `VRChat/Mobile/Standard Lite` alike; only `VRChat/Mobile/Lightmapped`, which has no instancing variant, is exempt | Unity MCP |
 | N7 | VRChat scene setup: the project's layers and collision matrix set up for VRChat (`UpdateLayers.AreLayersSetup()` and `UpdateLayers.IsCollisionLayerMatrixSetup()` both true, a class in the global namespace: either false blocks the build, and the signed-out reflection validation does not run them); one scene descriptor; at least one spawn (an empty list blocks the build), each on a walkable floor facing in; respawn height below the lowest floor; reference camera clip planes set; nothing on reserved or player layers; every VRC Mirror Reflection's Reflect Layers include Player (9) and MirrorReflection (18) and never PlayerLocal (10); every mirror at its slot in the spec's `zones[].mirrors`, off by default: the SDK's VRCMirror prefab at position (-x, z, -y) from `pos`, Y rotation 180 - rot and scale (width, height, 1) from `size` (the prefab is a Unity Quad whose front faces -Z, so the -rot kit pieces get would face it into the wall) | Unity MCP `execute_code` (each mirror's transform against its slot); the `vrchat-world-sdk-setup` checklist if installed |
 | N8 | Mobile overrides, for worlds with `quest` or `ios` in `world.platforms`: Android and iOS texture overrides (both tabs) at 1024 or below on every texture, ASTC: albedo 6x6 (8x8 for background surfaces), normal maps 4x4 (5x5 if size-bound), packed masks 6x6 unless their gradients band (then 4x4); a mobile shader for every material, or a per-platform material swap planned; the Android and iOS build modules installed, or the missing one recorded as a user action | Unity MCP: `TextureImporter.GetPlatformTextureSettings("Android")` and `("iPhone")`, each material's shader, `BuildPipeline.IsBuildTargetSupported`; `vrchat-texture-and-vram` for the formats |
 
@@ -320,7 +339,7 @@ Load `vrchat-world-optimization` and run its pre-upload audit end to end, then:
 | O2 | Every Android and iOS build under 100 MB (the hard limit: 104,857,600 bytes after build-time compression; VRChat's MB is 2^20 bytes) | Build report; without a build, an estimate from the compressed data at the mobile formats, in `not_run` with `owner: user`. An estimate over the limit fails O2: it is never `not-run` |
 | O3 | Worst view in each zone measured, not the average | Stand at each zone's busiest point |
 | O4 | Regressions since the last audit explained | Compare with the previous report in `world/reports/` |
-| O5 | The task's own platform (`T-BUILD-<platform>`) builds with no SDK validation errors or console errors, uses one blueprint ID (once the first upload has assigned one), and passes a ClientSim walk and a 2-client Build & Test; publish fields drafted | With the task's platform as the active build target: the SDK compiles its mobile scene checks (the unsupported-shader check) only for an Android or iOS target, so switch to it if needed and back to the target you found afterwards (the stage 13 exception in SKILL.md). Signed in: the Builder's validation list. Signed out: the reflection checks (`vrchat-world-sdk-setup`) plus `UpdateLayers.AreLayersSetup()` and `UpdateLayers.IsCollisionLayerMatrixSetup()`, which the reflection checks do not include: either false fails O5. Build logs and console through Unity MCP. A part the user excluded, or one blocked by a missing build module or sign-in, goes in `not_run` with `owner: user`, and the user is told what is left before upload |
+| O5 | Each platform the task builds (`T-SHIP` builds every platform in `world.platforms`) builds with no SDK validation errors or console errors, uses one blueprint ID (once the first upload has assigned one), and passes a ClientSim walk and a 2-client Build & Test; publish fields drafted | With the task's platform as the active build target: the SDK compiles its mobile scene checks (the unsupported-shader check) only for an Android or iOS target, so switch to it if needed and back to the target you found afterwards (the stage 13 exception in SKILL.md). Signed in: the Builder's validation list. Signed out: the reflection checks (`vrchat-world-sdk-setup`) plus `UpdateLayers.AreLayersSetup()` and `UpdateLayers.IsCollisionLayerMatrixSetup()`, which the reflection checks do not include: either false fails O5. Build logs and console through Unity MCP. A part the user excluded, or one blocked by a missing build module or sign-in, goes in `not_run` with `owner: user`, and the user is told what is left before upload |
 
 ## Platform targets
 

@@ -157,8 +157,8 @@ work is planned for the platform hardest to fit (steps, errors, shaders: `refere
    iOS also needs the user's account to support it: ask before planning an iOS build.
 2. **Later:** one bake for every platform (the lighting step). Before the optimisation audit, switch to each mobile
    target (a full reimport), clear its errors (Android: texture compression ASTC) and run ClientSim on it (in a
-   `vrchat-world-orchestration` build, T-BUILD does this after T-OPT's estimates, and switches back to Windows at the
-   end). Then the
+   `vrchat-world-orchestration` build, T-SHIP does this after its PC measurements and mobile estimates, and switches
+   back to Windows at the end). Then the
    mobile budgets (`vrchat-world-optimization`) and the hard limit of **100 MB** after build-time compression
    (VRChat's MB is 2^20 bytes: 104,857,600 bytes) on Android and iOS alike; Build & Test on each device (section 6);
    every platform uploaded to the **same blueprint ID** (one project keeps it on the Pipeline Manager); then switch

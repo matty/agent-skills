@@ -5,8 +5,8 @@ Load `pbr-texturing` for the craft: values, bakes, Substance Designer and Painte
 is not installed: 1-3 materials per family named `M_<FAMILY>_<Name>`, at the family's `map_px`, matching the mockup
 swatches, `look.references` and the `look.materials` targets, worn to `look.wear` (`world-spec.md`, "Look").
 
-**Lead family first.** `look.lead_family`'s `T-TEX-<FAMILY>` runs alone; its QA's look-dev renders and PBR numbers
-go to the user at the look gate, and the other families start from the approved direction (`stages.md`, stage 7).
+**Lead family first.** `look.lead_family`'s `T-FAM-<FAMILY>` runs alone; its look-dev renders and PBR numbers go to
+the user at the look gate, and the other families start from the approved direction (`stages.md`, "T-FAM").
 
 ## Pick the tool
 
@@ -23,8 +23,8 @@ go to the user at the look gate, and the other families start from the approved 
    `sd_list_node_properties`).
 2. One package per family in `blender/substance/<FAMILY>/`, one graph per material, outputs base colour, normal
    (OpenGL), and a metallic-smoothness map, per the channel plan below, or whatever the spec's channel plan says.
-3. Trim sheet: `T-TEX-TRIM-LAYOUT` fixes the strip layout first (heights in pixels, which strip is which trim),
-   writes it to `blender/substance/<FAMILY>/layout.md` for the trim family, and the UV task works from it.
+3. Trim sheet: the trim family's task fixes the strip layout first (heights in pixels, which strip is which trim),
+   writes it to `blender/substance/<FAMILY>/layout.md` for the trim family, and its UVs work from it.
 4. Export maps as PNG at `map_px` into `blender/textures/<FAMILY>/` (`T_<FAMILY>_<Name>_<Map>.png`). If the MCP cannot
    export bitmaps (the community Designer MCP's tools export a package `.sbsar` but no bitmaps, as of 2026-10-17),
    export the `.sbsar` and render its outputs with `sbsrender`, which ships in Designer's install folder:
@@ -101,4 +101,4 @@ one mesh, terrain: `pbr-texturing`'s terrain and ground reference).
   ignores the tag (measured 2026-10-16, Blender 5.2.2 / Unity 2022.3.22f1). Unity: sRGB on for base colour, off for
   every linear map (normal, metallic-smoothness, AO), with Alpha Source: Input Texture Alpha for the smoothness.
   Blender: load linear maps as Non-Color.
-- Keep source files (`.sbs`, `.spp`, `.blend` node setups) next to the exports; stage 7 QA checks for them.
+- Keep source files (`.sbs`, `.spp`, `.blend` node setups) next to the exports; QA's X7 checks for them.

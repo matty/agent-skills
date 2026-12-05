@@ -1,4 +1,4 @@
-# A complete world spec, as the planning tasks leave it (`full` scale): a reference for the planner, never a file to
+# A complete world spec, as T-PLAN leaves it: a reference for the planner, never a file to
 # copy. Stage 0 copies ../templates/spec.yaml instead. Schema and rules: world-spec.md. It validates clean:
 #   python ../scripts/spec_validate.py example-spec.yaml --footprints
 # Coordinates are Blender world metres: X east, Y north, Z up. Rotations are degrees about Z.
@@ -7,7 +7,8 @@ version: 1
 world:
   name: Example Market
   platforms: [pc, quest]            # pc, quest (the Android build), ios
-  scale: full                       # full | small (one zone, about 30 pieces or fewer)
+  qa: fast                          # fast | strict
+  gates: ask                        # ask | auto
   allow_generated_assets: false     # props only, and only if the user allows it at intake
   mockups: false                    # no confirmed concept-art tool: stage 1 skipped, views match nothing
   style: "Weathered Victorian market town at dusk, warm gas light, wet cobbles"
@@ -117,7 +118,7 @@ look:                               # what modelling, texturing, lighting and QA
   references: [world/refs/market_dusk_01.jpg, world/refs/shopfront_02.jpg]
   wear: weathered                   # pristine | lived-in | weathered | derelict
   lighting_mood: "Dusk: 2700 K gas lamps and shop windows against a 7500 K sky; deep but readable shadows"
-  lead_family: EXT                  # textured first: the look gate follows its T-TEX task
+  lead_family: EXT                  # finished first: the look gate follows its T-FAM task
   materials:
     M_EXT_Brick: {ref: world/refs/brick_01.jpg, albedo_srgb: [70, 140], roughness: [0.7, 0.95], metal: false,
                   wear: "soot near the base, cleaner under the cornice"}

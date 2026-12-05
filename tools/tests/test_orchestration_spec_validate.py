@@ -53,7 +53,7 @@ def study_spec():
     family = {"texturing": "tiling", "texel_density": 512, "map_px": 512}
     return {
         "version": 1,
-        "world": {"name": "Study", "platforms": ["pc", "quest"], "scale": "small", "allow_generated_assets": False,
+        "world": {"name": "Study", "platforms": ["pc", "quest"], "allow_generated_assets": False,
                   "mockups": False, "style": "Abandoned Victorian study"},
         "tools": {"blender": "C:/blender/blender.exe", "blender_mcp": False, "unity_project": "C:/Unity/Study"},
         "grid": {"module": 1.0, "sub_module": 0.25, "storey_height": 3.0},
@@ -961,13 +961,60 @@ class LedgerChecks(unittest.TestCase):
         SV.check_ledger(led, f)
         self.assertEqual(f.errors, 0, f.items)
 
-    def test_qa_null_is_not_qa_false(self):
+    def fast(self):
+        """The default pipeline: one task per family, QA at four milestones, two gates."""
+        task = {"role": "x", "status": "todo"}
+        master = ["blender/MASTER.blend", "@blender-live"]
+        rows = [("T-PLAN", 2, [], ["world/spec.yaml"]),
+                ("T-GREY", 4, ["T-PLAN"], master),
+                ("QA-GREYBOX", 4, ["T-GREY"], ["world/reports/qa/QA-GREYBOX/"]),
+                ("T-FAM-INT", 5, ["gate:greybox"], master + ["export/fbx/INT/"]),
+                ("QA-LOOK", 7, ["T-FAM-INT"], ["world/reports/qa/QA-LOOK/"]),
+                ("T-FAM-STR", 5, ["gate:look"], ["blender/work/T-FAM-STR/", "export/fbx/STR/"]),
+                ("T-FAM-SHELL", 5, ["gate:look"], ["blender/work/T-FAM-SHELL/", "export/fbx/SHELL/"]),
+                ("QA-KIT", 9, ["T-FAM-STR", "T-FAM-SHELL"], ["world/reports/qa/QA-KIT/"]),
+                ("T-DRESS", 8, ["QA-KIT"], master),
+                ("T-UNITY", 10, ["T-DRESS"], ["Assets/World/", "@unity"]),
+                ("QA-WORLD", 12, ["T-UNITY"], ["world/reports/qa/QA-WORLD/"]),
+                ("T-SHIP", 13, ["QA-WORLD"], ["world/reports/build/", "@unity"])]
+        return {"gates": {"greybox": {"status": "pending", "after": ["QA-GREYBOX"]},
+                          "look": {"status": "pending", "after": ["QA-LOOK"]}},
+                "tasks": [dict(task, id=i, stage=s, deps=d, writes=w) for i, s, d, w in rows]}
+
+    def test_the_fast_pipeline_validates(self):
         f = SV.Findings()
-        SV.check_ledger(self.ledger({"id": "T-A", "writes": ["@unity"], "qa": None}), f)
-        self.assertFalse(any("qa: false" in m for m in messages(f, "WARN")), f.items)
+        SV.check_ledger(self.fast(), f)
+        self.assertEqual((f.errors, f.warnings), (0, 0), f.items)
+        self.assertFalse(any("not checked by any QA milestone" in m for m in messages(f, "NOTE")), f.items)
+
+    def test_only_the_lead_family_runs_before_the_look_gate(self):
+        led = self.fast()
+        led["tasks"][5]["deps"] = ["QA-GREYBOX"]           # T-FAM-STR started straight after the greybox QA
         f = SV.Findings()
-        SV.check_ledger(self.ledger({"id": "T-A", "writes": ["@unity"], "qa": False}), f)
-        self.assertTrue(any("qa: false" in m for m in messages(f, "WARN")), f.items)
+        SV.check_ledger(led, f)
+        warnings = messages(f, "WARN")
+        self.assertTrue(any(m.startswith("task T-FAM-STR does not wait for gate:look") for m in warnings), warnings)
+        self.assertFalse(any("T-FAM-INT" in m for m in warnings), warnings)   # the lead feeds the gate: exempt
+
+    def test_a_build_task_no_milestone_checks_gets_a_note(self):
+        led = self.fast()
+        led["tasks"][7]["deps"] = ["T-FAM-STR"]              # QA-KIT forgets the shell, and nothing later uses it
+        f = SV.Findings()
+        SV.check_ledger(led, f)
+        notes = [m for m in messages(f, "NOTE") if "not checked by any QA milestone" in m]
+        self.assertEqual(len(notes), 1, f.items)
+        self.assertIn("T-FAM-SHELL", notes[0])               # T-SHIP after the last milestone is never noted
+
+    def test_world_qa_gates_and_the_old_scale(self):
+        f = SV.Findings()
+        SV.check_world({"name": "W", "platforms": ["pc"], "allow_generated_assets": False, "qa": "strict",
+                        "gates": "auto"}, f)
+        self.assertEqual(f.items, [])
+        f = SV.Findings()
+        SV.check_world({"name": "W", "platforms": ["pc"], "allow_generated_assets": False, "qa": "quick",
+                        "gates": "never", "scale": "small"}, f)
+        self.assertEqual(len(messages(f, "ERROR")), 2, f.items)
+        self.assertTrue(any(m.startswith("world.scale is no longer used") for m in messages(f, "NOTE")), f.items)
 
     def test_a_bare_task_list_is_a_ledger(self):
         f = SV.Findings()

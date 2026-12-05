@@ -28,18 +28,19 @@ Claude Code subagents with MCP for Unity). Brief Unity subagents to read editor 
 <world>/                       recorded as intake.world_root in the ledger
   .venv/                       Python with PyYAML for the scripts
   world/
-    spec.yaml  ledger.yaml
+    spec.yaml  ledger.yaml  backlog.md (failures left for the user: task, check, measured, fix)
     mockups/       <view>.png + <view>.prompt.txt
     refs/          the user's reference and quality-bar images (the spec's look and pieces' ref)
     diagrams/      plan_*.svg, elevation_*.svg, tasks.mmd, lightmap_budget.txt (generated; never hand-edited)
-    briefs/        <task>.md, draft-tasks.yaml, <task>.attempt<n>.md after a retry
-    reports/       <task>.yaml, optimisation.md, build-<platform>.md, publish-fields.md
-                   qa/<task>/verdict.yaml + evidence (small scale: qa/stage-<n>/), qa/<task>/pre/ snapshots
+    briefs/        <task>.md, draft-tasks.yaml
+    reports/       <task>.yaml, <task>/ (renders for a gate), optimisation.md, build-<platform>.md,
+                   publish-fields.md, qa/<QA-MILESTONE>/verdict.yaml + evidence per task
     placements/    placement-sync dumps, plans, snapshots
   blender/
-    MASTER.blend                        the one Blender file: KIT, ASM and MASTER collections, all in here
+    MASTER.blend                        the one Blender file: KIT, ASM, SHELL, PLACEMENTS collections, all in here
     MASTER.snapshot.json                what MASTER held at the last agent save (kit_library.py save_snapshot)
     work/<task id>/KIT_<FAMILY>.blend   pieces checked out of MASTER.blend for a task; deleted once integrated
+    bake/<FAMILY>_high.blend            high polys for bake: true pieces
     textures/<FAMILY>/  substance/<FAMILY>/
   export/fbx/<FAMILY>/<Piece>.fbx
 ```
@@ -57,7 +58,7 @@ with the script's full path inside this skill:
 | Command | Does |
 |---|---|
 | `.venv/Scripts/python <skill>/scripts/spec_validate.py world/spec.yaml` | Validates the spec; exit 1 on any ERROR |
-| `... spec_validate.py world/spec.yaml --footprints world/diagrams/lightmap_budget.txt` | Writes each piece's planning footprint, its placements and the lightmap fill (omit the file to print it). It plans the fill only: stage 6 sizes UV2 gaps from each modelled mesh |
+| `... spec_validate.py world/spec.yaml --footprints world/diagrams/lightmap_budget.txt` | Writes each piece's planning footprint, its placements and the lightmap fill (omit the file to print it). It plans the fill only: the family tasks size UV2 gaps from each modelled mesh |
 | `... spec_validate.py world/spec.yaml --ledger world/ledger.yaml --mermaid world/diagrams/tasks.mmd` | Also checks the task graph and draws it |
 | `... spec_validate.py world/spec.yaml --ledger world/ledger.yaml --draft world/briefs/draft-tasks.yaml` | Checks the planner's draft tasks merged with the ledger, without writing either; a draft task replaces the ledger task with the same id |
 | `.venv/Scripts/python <skill>/scripts/spec_to_svg.py world/spec.yaml --out world/diagrams` | Regenerates the plans and elevations; removes drawings of zones and elevations no longer in the spec |
