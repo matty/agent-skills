@@ -80,5 +80,5 @@ the DontSave flags (those survive leaving Play and reopening the scene), and aft
 
 ## Recording
 
-Save each render in the evidence folder (`world/reports/qa/<task>/`, or `world/reports/qa/stage-<n>/` for a whole
-stage) named `<view>_<stage>.png`, plus the overlay or sheet, and cite the paths in the check's `evidence`.
+Save each render in the evidence folder (`world/reports/qa/<task>/`, or `world/reports/qa/<milestone>/<task>/` in a
+milestone pass) named `<view>_<stage>.png`, plus the overlay or sheet, and cite the paths in the check's `evidence`.
